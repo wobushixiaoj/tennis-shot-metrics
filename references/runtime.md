@@ -1,10 +1,11 @@
 # 本地执行
 
-使用 Python 3.11 或 3.12，在技能根目录执行。确保存储和虚拟环境在可写目录内，原片路径可含空格。依赖含 FFmpeg 二进制查找器。缺中文字体时设 `TENNIS_FONT` 指向本机已获授权的简体中文字体，例如 Noto Sans CJK SC Bold。TTC 用 `TENNIS_FONT_INDEX` 指定字形索引，可选 `TENNIS_DIGITS` 设窄体数字字体。字体、模型和样本不从作者电脑读取。
+使用 Python 3.11 或 3.12，在技能根目录执行。先复用可用环境。需要新环境时，建在技能目录外的可写位置，确保原片与任务输出也在目录外。依赖含 FFmpeg 二进制查找器。缺中文字体时设 `TENNIS_FONT` 指向本机已获授权的简体中文字体，例如 Noto Sans CJK SC Bold。TTC 用 `TENNIS_FONT_INDEX` 指定字形索引，可选 `TENNIS_DIGITS` 设窄体数字字体。字体、模型和样本不从作者电脑读取。
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
+VENV="$HOME/.venvs/tennis-shot-metrics"
+python3 -m venv "$VENV"
+. "$VENV/bin/activate"
 python -m pip install -r requirements.txt
 python scripts/shot.py doctor
 python scripts/shot.py inspect "$VIDEO" "$RUN"
@@ -15,7 +16,7 @@ python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 
 ## 排版参考的来源
 
-`doctor` 优先返回 `~/.local/share/tennis-shot-metrics/layout-reference.png` 的本地成片截图。没有该图、格式不符或尺寸与母版不一致时，返回[随包样图](../assets/layout-reference.png)。两张图都只供 Agent 看，程序不会把它们合入视频。分享安装包时只包含随包样图。调整母版后也要复核参考图是否仍适用。
+`doctor` 优先返回 `~/.local/share/tennis-shot-metrics/layout-reference.png` 的本地成片截图。没有该图、格式不符或尺寸与母版不一致时，返回[目录内的示意图](../assets/layout-reference.png)。两张图都只供 Agent 看，程序不会把它们合入视频。上传技能目录时只包含合成示意图。调整母版后也要复核参考图是否仍适用。
 
 ## Agent 填写 plan.json
 
