@@ -12,6 +12,7 @@ from metrics.plan import (
     EVENTS,
     LAYOUT,
     frame_state,
+    stroke_label,
     validate,
     values,
     blank,
@@ -19,10 +20,11 @@ from metrics.plan import (
     write,
 )
 from metrics.render import Renderer
+from metrics.motion_ribbon import motion_ribbon
 from metrics.face_dial import face_tip
 from metrics.stroke_evidence_clock import observed_segments
 from measure import Camera
-from shot import layout_reference
+from shot import layout_reference, write_table
 
 
 def sample(n=1):
@@ -30,12 +32,19 @@ def sample(n=1):
     plan = {
         "schema": "tennis-shot-metrics/1",
         "source": src,
-        "title": "正手复盘",
+        "title": "回合复盘",
         "camera": [[0, 0, 0, 640]],
         "shots": [],
     }
     for i in range(n):
         s = blank()
+        s["stroke"].update(
+            kind="forehand",
+            hand="right",
+            grip="one_handed",
+            style="drive",
+            basis="synthetic grip",
+        )
         off = i * 90
         for key, j in zip(EVENTS, (5, 21, 17, 34)):
             s["events"][key] = {
@@ -77,6 +86,135 @@ def sample(n=1):
 
 
 class Review(unittest.TestCase):
+    def test_mixed_groundstrokes(self):
+        p = sample(4)
+        shots = p["shots"]
+        shots[1]["stroke"].update(kind="backhand", grip="two_handed")
+        shots[1]["tracks"]["other_arm"] = [[121, 240, 100, 244, 132]]
+        shots[2]["stroke"].update(kind="backhand", style="slice")
+        shots[3]["stroke"].update(
+            kind="groundstroke",
+            hand="unknown",
+            grip="unknown",
+            style="unknown",
+            basis="手柄受遮挡",
+        )
+        shots[3]["tracks"]["arm"] = []
+        self.assertEqual(validate(p, p["source"]), 16)
+        self.assertEqual(
+            [stroke_label(s) for s in shots[:3]],
+            ["右手·正手·抽击", "右手·双反·抽击", "右手·单反·切削"],
+        )
+        self.assertIn("正反手不清", stroke_label(shots[3]))
+        self.assertEqual(len(frame_state(shots, 350)["values"][1]), 5)
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / "shots.md"
+            write_table(p, table)
+            report = table.read_text(encoding="utf8")
+            for shot in shots:
+                self.assertIn(stroke_label(shot), report)
+        for s in shots:
+            s["stroke"]["hand"] = "left"
+        self.assertEqual(validate(p, p["source"]), 16)
+        self.assertEqual(stroke_label(shots[1]), "左手·双反·抽击")
+        self.assertEqual(values(shots[1], 166)[1], "−7")
+
+    def test_mixed_scope_and_missing_evidence(self):
+        for kind, message in (
+            ("serve", "本人发球"),
+            ("volley", "本人截击"),
+            ("overhead", "高压球"),
+        ):
+            p = sample(2)
+            s = p["shots"][1]
+            s["stroke"]["kind"] = kind
+            s["events"] = {}
+            with self.assertRaisesRegex(ValueError, "第2拍 " + message):
+                validate(p, p["source"])
+        for s_kind in ("backhand", "groundstroke"):
+            p = sample()
+            s = p["shots"][0]
+            s["stroke"]["kind"] = s_kind
+            s["events"].pop("bounce")
+            with self.assertRaisesRegex(ValueError, "未解决的事件 bounce"):
+                validate(p, p["source"])
+
+    def test_no_implicit_forehand(self):
+        for field, val in (
+            ("kind", None),
+            ("basis", ""),
+            ("hand", "screen_right"),
+            ("grip", "invalid"),
+            ("style", "invalid"),
+        ):
+            p = sample()
+            p["shots"][0]["stroke"][field] = val
+            with self.assertRaisesRegex(ValueError, "第1拍"):
+                validate(p, p["source"])
+        p = sample(2)
+        p["shots"][1].pop("stroke")
+        with self.assertRaisesRegex(ValueError, "第2拍 缺拍型"):
+            validate(p, p["source"])
+        p["shots"][0].pop("stroke")
+        self.assertEqual(validate(p, p["source"]), 8)
+        self.assertEqual(stroke_label(p["shots"][0]), "未记录")
+        p = sample()
+        p["shots"][0]["tracks"]["other_arm"] = [[30, 20, 30, 40, 50]]
+        with self.assertRaisesRegex(ValueError, "仅用于双手击球"):
+            validate(p, p["source"])
+
+    def test_visible_arms_at_render(self):
+        # Separate limbs spatially so a wrong arm creates a measurable pixel error.
+        r = Renderer.__new__(Renderer)
+        r.fps = 30
+        r.shots = sample()["shots"]
+        s = r.shots[0]
+        r.tracks = [{}]
+        joints = [None] * 17
+        joints[5:11] = [[50, 20], [160, 20], [50, 60], [160, 60], [50, 100], [160, 100]]
+        r.skeleton = [{32: joints}]
+
+        def visible():
+            a = np.zeros((120, 210, 3), np.uint8)
+            r.body(a, 0, 32, np.asarray)
+            return tuple(bool(a[70:94, x - 3 : x + 4].any()) for x in (50, 160))
+
+        self.assertEqual(visible(), (False, True))
+        s["stroke"].update(hand="left", kind="backhand", style="slice")
+        self.assertEqual(visible(), (True, False))
+        s["stroke"].update(hand="unknown")
+        self.assertEqual(visible(), (False, False))
+        s["stroke"].update(grip="two_handed", style="drive")
+        self.assertEqual(visible(), (True, True))
+        joints[9] = None
+        self.assertEqual(visible(), (False, True))
+        r.skeleton = [{}]
+        r.tracks = [{"other_arm": {32: np.array([50, 60, 50, 100])}}]
+        self.assertEqual(visible(), (True, False))
+        r.tracks = [{}]
+        r.skeleton = [{32: joints}]
+        del s["stroke"]
+        self.assertEqual(visible(), (False, True))
+
+    def test_wrist_markers_do_not_stack_on_one_grip(self):
+        r = Renderer.__new__(Renderer)
+        r.fps = 30
+        r.shots = sample()["shots"]
+        r.shots[0]["stroke"].update(kind="backhand", grip="two_handed")
+        r.skeleton = [{}]
+        for x, expected in ((60, [True, False]), (104, [True, True])):
+            r.tracks = [
+                {
+                    "arm": {32: np.array([40, 40, 50, 80])},
+                    "other_arm": {32: np.array([98, 40, x, 80])},
+                }
+            ]
+            with patch("metrics.render.motion_ribbon", wraps=motion_ribbon) as draw:
+                r.body(np.zeros((120, 140, 3), np.uint8), 0, 32, np.asarray)
+                self.assertEqual(
+                    [c.kwargs["bracket"] for c in draw.call_args_list], expected
+                )
+
     def test_reference_selection_offline(self):
         packaged = ROOT / "assets/layout-reference.png"
         with tempfile.TemporaryDirectory() as tmp, patch.object(
@@ -201,8 +339,11 @@ class Review(unittest.TestCase):
                 check=True,
                 stdout=subprocess.PIPE,
             )
+            packet = read(root / "packet/plan.json")
+            self.assertEqual(packet["title"], "回合复盘")
+            self.assertIsNone(packet["shots"][0]["stroke"]["kind"])
             p = sample()
-            p["source"] = read(root / "packet/plan.json")["source"]
+            p["source"] = packet["source"]
             write(root / "p.json", p)
             r = Renderer(src, p)
             a = np.zeros((360, 640, 3), np.uint8)

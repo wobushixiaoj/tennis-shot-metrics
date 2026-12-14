@@ -8,7 +8,7 @@ JADE = ((32, 170, 153), (99, 236, 204), (207, 255, 231))
 COPPER = ((202, 88, 49), (255, 162, 108), (255, 230, 197))
 
 
-def motion_ribbon(image, limb, visible, palette, strength, *, foot=False):
+def motion_ribbon(image, limb, visible, palette, strength, *, foot=False, bracket=True):
     """Blend in place. `limb` is ordered history of two joint positions, oldest first.
 
     Only the uninterrupted, visible suffix can make a trail. Missing or implausibly
@@ -83,7 +83,7 @@ def motion_ribbon(image, limb, visible, palette, strength, *, foot=False):
     )
     # Short, open brackets keep the joint itself readable and do not suggest a pressure measurement.
     angle = int(np.degrees(np.arctan2(unit[1], unit[0])))
-    for start in (28, 200):
+    for start in ((28, 200) if bracket else ()):
         cv2.ellipse(
             rim,
             pt(b),

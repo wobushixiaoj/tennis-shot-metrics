@@ -44,8 +44,69 @@ def text(s):
     return isinstance(s, str) and s.strip() and "\n" not in s
 
 
+# Type describes the near player's return. A serve received after a bounce
+# still belongs to the groundstroke path.
+KINDS = {"forehand": "正手", "backhand": "反手", "groundstroke": "落地球（正反手不清）"}
+HANDS = {"right": "右手", "left": "左手", "unknown": "持拍手不清"}
+GRIPS = {"one_handed": "单手", "two_handed": "双手", "unknown": "握法不清"}
+STYLES = {"drive": "抽击", "slice": "切削", "unknown": ""}
+UNSUPPORTED = {
+    "serve": "本人发球没有对方来球",
+    "volley": "本人截击在来球落地前触球",
+    "overhead": "高压球需要单独的判据",
+}
+
+
+def stroke_label(shot):
+    spec = shot.get("stroke")
+    if spec is None:
+        return "未记录"
+    kind = KINDS[spec["kind"]]
+    grip = GRIPS[spec["grip"]]
+    if spec["kind"] == "backhand" and spec["grip"] != "unknown":
+        kind = "单反" if spec["grip"] == "one_handed" else "双反"
+    elif spec["grip"] != "one_handed":
+        kind += f"（{grip}）"
+    return "·".join(filter(None, [HANDS[spec["hand"]], kind, STYLES[spec["style"]]]))
+
+
+def check_strokes(shots):
+    # Older plans have no stroke metadata anywhere. Never mix old defaults
+    # into a newly annotated rally, including a missing entry in the middle.
+    if all(
+        "stroke" not in shot and not shot.get("tracks", {}).get("other_arm")
+        for shot in shots
+    ):
+        return
+    for i, shot in enumerate(shots, 1):
+        spec = shot.get("stroke")
+        label = f"第{i}拍 "
+        require(isinstance(spec, dict), label + "缺拍型记录")
+        kind = spec.get("kind")
+        if kind in UNSUPPORTED:
+            raise ValueError(
+                label + UNSUPPORTED[kind] + "，暂不支持完整落地球复盘，请单列该拍"
+            )
+        require(kind in KINDS, label + "请先核对是否落地后回击，再记录拍型")
+        for key, options in (("hand", HANDS), ("grip", GRIPS), ("style", STYLES)):
+            require(spec.get(key) in options, label + "拍型字段无效 " + key)
+        require(text(spec.get("basis")), label + "缺拍型依据或不确定原因")
+        tracks = shot.get("tracks", {})
+        if tracks.get("other_arm"):
+            require(
+                spec["grip"] == "two_handed", label + "第二条持拍臂轨迹仅用于双手击球"
+            )
+
+
 def blank():
     return {
+        "stroke": {
+            "kind": None,
+            "hand": "unknown",
+            "grip": "unknown",
+            "style": "unknown",
+            "basis": "",
+        },
         "events": {k: {"frame": None, "interval": [], "basis": ""} for k in EVENTS},
         "observation": "",
         "note": {"lines": [], "from": None, "uses": []},
@@ -53,7 +114,7 @@ def blank():
         "crossing": None,
         "landing": None,
         "metrics": {k: {"missing": ""} for k in NAMES},
-        "tracks": {"arm": [], "leg": [], "racket": [], "ball": []},
+        "tracks": {"arm": [], "other_arm": [], "leg": [], "racket": [], "ball": []},
     }
 
 
@@ -166,6 +227,7 @@ def validate(p, identity):
         last = f
     shots = p.get("shots")
     require(shots, "逐拍记录为空")
+    check_strokes(shots)
     prev = -1
     for i, s in enumerate(shots):
         label = f"第{i+1}拍 "
@@ -332,11 +394,11 @@ def validate(p, identity):
             )
             prev_pose = fr
         for name, track in s.get("tracks", {}).items():
-            need(name in ("arm", "leg", "racket", "ball"), "轨迹类型无效")
+            need(name in ("arm", "other_arm", "leg", "racket", "ball"), "轨迹类型无效")
             prev_f = -1
             for row in track:
                 need(
-                    len(row) == (5 if name in ("arm", "leg") else 3)
+                    len(row) == (5 if name in ("arm", "other_arm", "leg") else 3)
                     and frame(row[0])
                     and prev_f < row[0] < end
                     and point(row[1:3])

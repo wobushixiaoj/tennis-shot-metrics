@@ -240,6 +240,19 @@ def axis(shots, start, active, values):
     return Image.composite(im, Image.new("RGB", (w, h), C["paper"]), mask)
 
 
+ARM_EDGES = {"left": ((5, 7), (7, 9)), "right": ((6, 8), (8, 10))}
+
+
+def arm_edges(shot):
+    spec = shot.get("stroke")
+    if spec is None:
+        # Reproduce legacy snapshots with their original right-arm overlay.
+        return ARM_EDGES["right"]
+    if spec["grip"] == "two_handed":
+        return ARM_EDGES["left"] + ARM_EDGES["right"]
+    return ARM_EDGES.get(spec["hand"], ())
+
+
 class Renderer:
     def __init__(self, path, plan):
         self.p = plan
@@ -392,8 +405,7 @@ class Renderer:
                 (13, 15),
                 (12, 14),
                 (14, 16),
-                (6, 8),
-                (8, 10),
+                *arm_edges(self.shots[i]),
             ]:
                 if q[a] is None or q[b] is None:
                     continue
@@ -415,7 +427,8 @@ class Renderer:
                         1,
                     )
             cv2.addWeighted(overlay, 0.5, pic, 0.5, 0, dst=pic)
-        for name, color in (("leg", JADE), ("arm", COPPER)):
+        wrist = None
+        for name, color in (("leg", JADE), ("arm", COPPER), ("other_arm", COPPER)):
             pts = tr.get(name, {})
             step = self.shots[i].get("body_stride", 1)
             last = next((k for k in range(f, f - step, -1) if k in pts), None)
@@ -426,13 +439,22 @@ class Renderer:
                 if k not in pts:
                     break
                 seq.append(project(pts[k].reshape(2, 2)))
+            # Two nearby wrists on one grip should not produce overlapping rings.
+            overlap = (
+                name == "other_arm"
+                and wrist is not None
+                and np.linalg.norm(seq[0][1] - wrist) < 26
+            )
+            if name == "arm":
+                wrist = seq[0][1]
             motion_ribbon(
                 pic,
                 seq[::-1],
                 np.ones((len(seq), 2), bool),
                 color,
-                0.93 * max(0, min(1, 1 - age / 0.18)),
+                (0.57 if overlap else 0.93) * max(0, min(1, 1 - age / 0.18)),
                 foot=name == "leg",
+                bracket=not overlap,
             )
         rack = tr.get("racket", {})
         if rack and age >= -0.25:

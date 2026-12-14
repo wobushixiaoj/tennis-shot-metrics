@@ -11,6 +11,7 @@ from metrics.plan import (
     ROOT,
     blank,
     contact,
+    stroke_label,
     read,
     write,
     digest,
@@ -92,7 +93,7 @@ def sheet(src, dst, frames, crop=None):
 
 def write_table(p, dst):
     header = (
-        ["拍次"]
+        ["拍次", "持拍手与拍型"]
         + [f"{label} ≈{unit}" for _, label, unit, _, _ in L["rows"]]
         + ["触球源帧", "过网源帧", "首跳源帧", "点评"]
     )
@@ -101,6 +102,7 @@ def write_table(p, dst):
         rows.append(
             [
                 "尾" if s.get("coda") else str(i + 1),
+                stroke_label(s),
                 *values(s, p["source"]["frames"]),
                 str(contact(s)),
                 str((s.get("crossing") or {}).get("frame", "")),
@@ -286,7 +288,7 @@ def run():
         plan = {
             "schema": "tennis-shot-metrics/1",
             "source": meta,
-            "title": "连续正手",
+            "title": "回合复盘",
             "camera": [[0, (meta["width"] - width) // 2, y, width]],
             "shots": [blank() for _ in range(a.shots)],
         }
@@ -305,6 +307,9 @@ def run():
         f"{len(p['shots'])} 拍，已绑定 {total} 个事件。自动检查不判断动作或测量准确性。"
     )
     if a.action == "check":
+        for i, shot in enumerate(p["shots"], 1):
+            if "stroke" in shot:
+                print(f"第{i}拍 {stroke_label(shot)}　{shot['stroke']['basis']}")
         return
     out = a.output
     out.mkdir(parents=True, exist_ok=False)
