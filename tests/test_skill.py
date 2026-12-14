@@ -2,6 +2,7 @@
 
 import unittest, tempfile, sys, subprocess
 from pathlib import Path
+from unittest.mock import patch
 import numpy as np
 import cv2
 
@@ -21,6 +22,7 @@ from metrics.render import Renderer
 from metrics.face_dial import face_tip
 from metrics.stroke_evidence_clock import observed_segments
 from measure import Camera
+from shot import layout_reference
 
 
 def sample(n=1):
@@ -75,6 +77,22 @@ def sample(n=1):
 
 
 class Review(unittest.TestCase):
+    def test_reference_selection_offline(self):
+        packaged = ROOT / "assets/layout-reference.png"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            Path, "home", return_value=Path(tmp)
+        ):
+            self.assertEqual(layout_reference(), packaged)
+            local = Path(tmp) / ".local/share/tennis-shot-metrics/layout-reference.png"
+            local.parent.mkdir(parents=True)
+            local.write_bytes(b"unreadable")
+            self.assertEqual(layout_reference(), packaged)
+            local.write_bytes(packaged.read_bytes())
+            self.assertEqual(layout_reference(), local)
+            with patch("shot.ROOT", Path(tmp) / "absent"):
+                local.unlink()
+                self.assertIsNone(layout_reference())
+
     def test_clock(self):
         p = sample()
         s = p["shots"][0]

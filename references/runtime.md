@@ -13,6 +13,10 @@ python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 
 `VIDEO` 为绝对视频路径，`RUN` 为尚未使用的本地目录。Windows 使用虚拟环境中的 python.exe。示例帧号只说明语法。加 `--crop X Y W H` 可查看局部。inspect 保存原片摘要、24 格以内的总览和空白计划，不产生动作结论。已知拍数可用 `--shots N`，也可在识别后按拍数复制空白对象。以连续原片核实总览可能漏掉的挥拍。按原片恒定帧率、零起点帧号处理，变帧率或音视频起点不一致须先在独立代理片上核实映射与原声同步。
 
+## 排版参考的来源
+
+`doctor` 优先返回 `~/.local/share/tennis-shot-metrics/layout-reference.png` 的本地成片截图。没有该图、格式不符或尺寸与母版不一致时，返回[随包样图](../assets/layout-reference.png)。两张图都只供 Agent 看，程序不会把它们合入视频。分享安装包时只包含随包样图。调整母版后也要复核参考图是否仍适用。
+
 ## Agent 填写 plan.json
 
 保留自动生成的 `source`。裁剪按 [母版](../assets/layout.json) 的主景宽高比进行。`camera` 是有序的 `[原帧,左,上,宽]`，坐标均来自解码原图。优先固定，必要时少量平滑移动。以下为 `shots` 数组每项的字段。

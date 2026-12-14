@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw
 from imageio_ffmpeg import get_ffmpeg_exe
 from metrics.plan import (
     LAYOUT as L,
+    ROOT,
     blank,
     contact,
     read,
@@ -20,6 +21,21 @@ from metrics.plan import (
 from metrics.render import Renderer, read_frame, font, font_path
 
 cv2.setNumThreads(2)
+
+
+def layout_reference():
+    """Select a viewing aid for the agent. No example is used by the compositor."""
+    local = Path.home() / ".local/share/tennis-shot-metrics/layout-reference.png"
+    packaged = ROOT / "assets/layout-reference.png"
+    for candidate in (local, packaged):
+        try:
+            with Image.open(candidate) as image:
+                if image.format == "PNG" and image.size == tuple(L["canvas"]):
+                    image.verify()
+                    return candidate
+        except (OSError, SyntaxError):
+            continue
+    return None
 
 
 def identify(src):
@@ -243,6 +259,7 @@ def run():
             arg.add_argument("--frames", type=int, nargs="+")
     a = parser.parse_args()
     if a.action == "doctor":
+        print("排版参考", layout_reference() or "缺少可用截图，按母版执行并说明限制")
         print("中文字体", font_path())
         font(32)
         font(32, True)
