@@ -2,3 +2,4 @@ numpy>=1.26,<3
 Pillow>=10,<14
 opencv-python-headless>=4.9,<6
 imageio-ffmpeg>=0.5,<1
+playwright>=1.48,<2

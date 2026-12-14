@@ -142,7 +142,7 @@ def card(lines):
     return im
 
 
-def detail(photo=None, angle=None):
+def detail(photo=None, angle=None, *, coda=False):
     w, h = L["detail"][2:]
     im = Image.new("RGB", (w, h + 64), C["paper"])
     d = ImageDraw.Draw(im)
@@ -163,7 +163,13 @@ def detail(photo=None, angle=None):
             face_draw(d, x, 64 + round(h * 0.63), 114, a, color)
             txt(d, x, 64 + h * 0.78, name, 35, color, "mt")
         return im
-    txt(d, 0, 12, "触球拍面", 32, "muted")
+    if coda:
+        txt(d, 0, 12, "收尾实帧", 32, "muted")
+        im.paste(photo, (0, 64))
+        d.rectangle((photo.width, 64, w - 1, h + 63), fill=C["deep"])
+        txt(d, (w + photo.width) // 2, 150, "不计入", 29, "bone", "mt")
+        return im
+    txt(d, 0, 12, "近帧拍面", 32, "muted")
     label = "近直" if angle == "near" else ""
     if type(angle) in (int, float):
         name = "近直" if abs(angle) <= 2 else "盖" if angle < 0 else "开"
@@ -218,7 +224,7 @@ def axis(shots, start, active, values):
         for (key, _, _, y, col), value in zip(L["rows"], row):
             if not value:
                 continue
-            digit = key == "depth"
+            digit = key == "depth" and value != "未测"
             ft = font(33 if digit else 32, digit)
             width = ft.getlength(value)
             if width <= step - 3:
@@ -284,8 +290,14 @@ class Renderer:
                 self.skeleton.append({f: pose for f, pose in s.get("pose", [])})
                 self.cards.append(card(s["note"]["lines"]))
                 photo = photo_crop(read_frame(cap, s["photo"]["frame"]), s["photo"])
-                self.plain.append(detail(photo))
-                self.photos.append(detail(photo, s["metrics"]["face"].get("value")))
+                self.plain.append(detail(photo, coda=s.get("coda", False)))
+                self.photos.append(
+                    detail(
+                        photo,
+                        s["metrics"]["face"].get("value"),
+                        coda=s.get("coda", False),
+                    )
+                )
                 self.tracks.append(
                     {
                         k: {f: np.array(x) for f, *x in rows}

@@ -1,6 +1,6 @@
 """Local agent tools. Use 'python scripts/shot.py --help'."""
 
-import argparse, math, subprocess, sys
+import argparse, csv, math, subprocess, sys, re, tempfile
 from pathlib import Path
 import cv2
 import numpy as np
@@ -19,6 +19,15 @@ from metrics.plan import (
     validate,
     values,
 )
+from metrics.coverage import (
+    coverage,
+    summary,
+    windows,
+    check_delivery,
+    outstanding,
+    LABELS,
+)
+from metrics.playback import verify
 from metrics.render import Renderer, read_frame, font, font_path
 
 cv2.setNumThreads(2)
@@ -97,33 +106,68 @@ def write_table(p, dst):
         + [f"{label} ≈{unit}" for _, label, unit, _, _ in L["rows"]]
         + ["触球源帧", "过网源帧", "首跳源帧", "点评"]
     )
+    report = coverage(p)
     rows = [header, ["---"] * len(header)]
-    for i, s in enumerate(p["shots"]):
-        rows.append(
-            [
-                "尾" if s.get("coda") else str(i + 1),
+    details = []
+    with dst.with_suffix(".csv").open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            header
+            + [
+                "对方触球帧",
+                "本人准备帧",
+                "来球落地帧",
+                "近触球特写帧",
+                "拍面依据",
+                "补查说明",
+            ]
+        )
+        for i, s in enumerate(p["shots"], 1):
+            if s.get("coda"):
+                details.append("收尾（不计入有效拍）　" + s["coda_reason"])
+                continue
+            row = [
+                str(i),
                 stroke_label(s),
-                *values(s, p["source"]["frames"]),
+                *(v or "未测" for v in values(s, p["source"]["frames"])),
                 str(contact(s)),
                 str((s.get("crossing") or {}).get("frame", "")),
                 str((s.get("landing") or {}).get("frame", "")),
                 "".join(s["note"]["lines"]).replace("|", "/"),
             ]
-        )
+            rows.append(row)
+            notes = " / ".join(
+                LABELS[x["key"]] + " " + x["reason"]
+                for x in report["gaps"]
+                if x["shot"] == i
+            )
+            if notes:
+                details.append(f"- 第{i}拍　" + notes)
+            face = s["metrics"]["face"]
+            writer.writerow(
+                row
+                + [
+                    s["events"][k]["frame"]
+                    for k in ("opponent_contact", "preparation", "bounce")
+                ]
+                + [
+                    s["photo"]["frame"],
+                    face.get("basis", face.get("missing", "")),
+                    notes,
+                ]
+            )
     table = "\n".join("|" + "|".join(r) + "|" for r in rows)
-    missing = [
-        f"- 第{i+1}拍 {label}　{s['metrics'][k]['missing']}"
-        for i, s in enumerate(p["shots"])
-        for k, label, *_ in L["rows"]
-        if "missing" in s["metrics"][k]
-    ]
     dst.write_text(
-        "# "
-        + p["title"]
-        + "\n\n拍面以垂直为零，开正盖负。击球高从地面量，球高从穿网位置的网带量，球深从网到回球首跳。读数为估计，不判线。\n\n"
-        + table
-        + "\n\n"
-        + "\n".join(missing)
+        "\n\n".join(
+            [
+                "# " + p["title"],
+                "拍面以垂直为零，开正盖负。击球高从地面量，球高从穿网位置的网带量，球深从网到回球首跳。读数为估计，不判线。",
+                "拍面取所示近触球原帧估计，可能与实际接触瞬间不同。近直为定性观察。"
+                + summary(report),
+                table,
+                *details,
+            ]
+        )
         + "\n",
         encoding="utf8",
     )
@@ -135,7 +179,7 @@ body{margin:0;background:#102825;color:#f6f6ed;font:16px system-ui;text-align:ce
 button,a{font:inherit;background:#21403b;color:#adf1d8;border:0;border-radius:7px;padding:8px 12px;margin:4px;text-decoration:none}
 </style><video playsinline preload="auto"></video>
 <div><button id="play">播放</button><input type="range" id="seek" min="0" step="0.01" value="0" aria-label="进度"><span id="time"></span></div><p hidden>视频读取失败。请检查同目录的 review.mp4。<button id="retry">重试</button></p>
-<button data-rate="0.5">半速</button><button data-rate="1">原速</button><a href="review.mp4" download>下载成片</a><a href="shots.md" download>逐拍表</a>
+<button data-rate="0.5">半速</button><button data-rate="1">原速</button><a href="review.mp4" download>下载成片</a><a href="shots.md" download>逐拍表</a><a href="shots.csv" download>CSV</a>
 <script>
 const v=document.querySelector("video"),error=document.querySelector("p");
 const toggle=document.querySelector("#play"),seek=document.querySelector("#seek");
@@ -151,6 +195,17 @@ document.querySelector("#retry").onclick=load;
 document.querySelectorAll("[data-rate]").forEach(b=>b.onclick=()=>v.playbackRate=Number(b.dataset.rate));
 load()
 </script></html>"""
+
+
+def audio_filter(plan, duration):
+    rate = L["speed"]
+    lag = (plan.get("audio_alignment") or {}).get("lag_seconds", 0.0)
+    filters = [f"atempo={rate}"]
+    if lag > 0:
+        filters.extend((f"atrim=start={lag/rate}", "asetpts=PTS-STARTPTS"))
+    elif lag < 0:
+        filters.append(f"adelay={round(-lag/rate*1000)}:all=1")
+    return ",".join(filters + [f"atrim=duration={duration}", "apad"])
 
 
 def movie(src, r, dst):
@@ -197,7 +252,7 @@ def movie(src, r, dst):
         "-b:a",
         "192k",
         "-af",
-        f"atempo={rate},atrim=duration={count/fps},apad",
+        audio_filter(r.p, count / fps),
         "-t",
         str((count + tail) / fps),
         "-movflags",
@@ -238,17 +293,47 @@ def movie(src, r, dst):
     finally:
         cap.release()
     print(f"{count+tail}/{count+tail} 已导出，待实播")
-    return {"frames": count + tail, "sha256": digest(dst), "playback": "pending"}
+    probe = subprocess.run(
+        [get_ffmpeg_exe(), "-hide_banner", "-i", str(src)],
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+    )
+    audio = bool(re.search(r"Stream #.*Audio:", probe.stderr))
+    return {
+        "frames": count + tail,
+        "fps": fps,
+        "source_audio": audio,
+        "sha256": digest(dst),
+        "playback": "pending",
+    }
+
+
+def recover(src, p, dst):
+    dst.mkdir(parents=True, exist_ok=False)
+    report = coverage(p)
+    report["source"] = p["source"]["sha256"]
+    report["sheets"] = []
+    for index, key, frames, crop in windows(p):
+        name = f"s{index:02d}-{key}.jpg"
+        sheet(src, dst / name, frames, crop)
+        report["sheets"].append(
+            dict(shot=index, key=key, frames=frames, crop=crop, file=name)
+        )
+    write(dst / "coverage.json", report)
+    print(summary(report))
+    print("补证图已保存，请实看后补测或记录 recheck，再继续 deliver。", dst, flush=True)
 
 
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("doctor")
-    for key in ("inspect", "sheet", "check", "preview", "render"):
+    sub.add_parser("verify").add_argument("output", type=Path)
+    for key in ("inspect", "sheet", "check", "recover", "preview", "render", "deliver"):
         arg = sub.add_parser(key)
         arg.add_argument("video", type=Path)
-        if key in ("check", "preview", "render"):
+        if key in ("check", "recover", "preview", "render", "deliver"):
             arg.add_argument("plan", type=Path)
         if key != "check":
             arg.add_argument("output", type=Path)
@@ -260,6 +345,9 @@ def run():
         if key == "preview":
             arg.add_argument("--frames", type=int, nargs="+")
     a = parser.parse_args()
+    if a.action == "verify":
+        verify(a.output.resolve())
+        return
     if a.action == "doctor":
         print("排版参考", layout_reference() or "缺少可用截图，按母版执行并说明限制")
         print("中文字体", font_path())
@@ -269,6 +357,16 @@ def run():
             [get_ffmpeg_exe(), "-version"], check=True, stdout=subprocess.DEVNULL
         )
         print("FFmpeg 与字体可用")
+        try:
+            from playwright.sync_api import sync_playwright
+            from metrics.playback import launch
+
+            with sync_playwright() as pw:
+                browser = launch(pw.chromium)
+                print("可实播", browser.version)
+                browser.close()
+        except Exception as exc:
+            print("请在出片前准备播放环境。", exc)
         return
     src = a.video.resolve()
     meta = identify(src)
@@ -299,9 +397,25 @@ def run():
             np.linspace(0, n - 1, min(n, 24), dtype=int).tolist(),
         )
         print(meta)
+        print("已取证据总览。Agent 填写计划，补查后用 deliver 交付视频和表格。")
         return
     p = read(a.plan)
+    if a.action == "recover":
+        require(p.get("source") == meta, "补证原片不匹配")
+        recover(src, p, a.output)
+        return
     total = validate(p, meta)
+    report = coverage(p)
+    print(summary(report))
+    pending = outstanding(p, report)
+    if pending:
+        print("待补查，运行 recover 获取原帧：" + "、".join(pending))
+    if a.action == "deliver":
+        if pending:
+            a.output.parent.mkdir(parents=True, exist_ok=True)
+            folder = Path(tempfile.mkdtemp(prefix="recheck-", dir=a.output.parent))
+            recover(src, p, folder / "evidence")
+        check_delivery(p, report)
     r = Renderer(src, p)
     print(
         f"{len(p['shots'])} 拍，已绑定 {total} 个事件。自动检查不判断动作或测量准确性。"
@@ -315,15 +429,25 @@ def run():
     out.mkdir(parents=True, exist_ok=False)
     write(out / "evidence.json", p)
     write(out / "layout.json", L)
+    write(out / "coverage.json", report)
     write_table(p, out / "shots.md")
-    if a.action == "preview":
+    if a.action in ("preview", "deliver"):
         cap = cv2.VideoCapture(str(src))
         try:
-            frames = a.frames or sorted(
+            frames = getattr(a, "frames", None) or sorted(
                 {
                     0,
                     n - 1,
-                    *[min(n - 1, s["note"]["from"] + r.fade) for s in p["shots"]],
+                    *[
+                        min(
+                            n - 1,
+                            max(
+                                s["note"]["from"] + r.fade,
+                                *(m.get("from", 0) for m in s["metrics"].values()),
+                            ),
+                        )
+                        for s in p["shots"]
+                    ],
                 }
             )
             for f in frames:
@@ -331,7 +455,9 @@ def run():
                 r.frame(read_frame(cap, f), f).save(out / f"f{f:06d}.png")
         finally:
             cap.release()
-    else:
+        if a.action == "preview":
+            print("预览已生成，尚无成片。完整复盘请继续 deliver。")
+    if a.action in ("render", "deliver"):
         result = movie(src, r, out / "review.mp4")
         result.update(
             {
@@ -339,10 +465,14 @@ def run():
                 "plan": digest(out / "evidence.json"),
                 "layout": digest(out / "layout.json"),
                 "events": total,
+                "coverage": report,
             }
         )
         write(out / "audit.json", result)
         (out / "index.html").write_text(PLAYER, encoding="utf8")
+        if a.action == "deliver":
+            print("即将实播", out / "index.html", flush=True)
+            verify(out)
     print(out.resolve())
 
 

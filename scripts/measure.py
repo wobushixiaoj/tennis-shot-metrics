@@ -37,6 +37,45 @@ class Camera:
         require(step > 0, "交点在相机背后")
         return self.eye + direction * step
 
+    def window(self, samples, aspects=(1.17, 1.28, 1.40)):
+        """Keep native exposures separate, including both possible face normals.
+        Bounds reflect aspect and one-pixel landmark sensitivity, not a confidence interval.
+        """
+        results = []
+        for sample in samples:
+            frame, marks = sample["frame"], np.asarray(sample["hoop"], float)
+            require(
+                type(frame) is int
+                and frame >= 0
+                and (not results or frame > results[-1]["frame"]),
+                "近触球原帧须递增",
+            )
+            require(
+                marks.shape == (8,) and np.isfinite(marks).all(),
+                "检查拍框与拍柄的八个坐标",
+            )
+            try:
+                base = np.array([self.hoop(marks, k) for k in aspects])
+                perturbations = [base.ravel()]
+                for delta in np.concatenate((np.eye(8), -np.eye(8))):
+                    perturbations.append(
+                        [a for k in aspects for a in self.hoop(marks + delta, k)]
+                    )
+                angles = np.concatenate(perturbations)
+                results.append(
+                    dict(
+                        frame=frame,
+                        candidates=base.round(2).tolist(),
+                        limits=[
+                            round(float(angles.min()), 2),
+                            round(float(angles.max()), 2),
+                        ],
+                    )
+                )
+            except (ValueError, np.linalg.LinAlgError) as exc:
+                results.append(dict(frame=frame, unresolved=str(exc)))
+        return results
+
     def estimate(self, obs):
         result = {}
         if "impact" in obs:
@@ -58,6 +97,10 @@ class Camera:
             v = b - a
             result["early_chord_degrees"] = float(
                 np.degrees(np.arctan2(v[2], np.linalg.norm(v[:2])))
+            )
+        if "face_window" in obs:
+            result["face_window"] = self.window(
+                obs["face_window"], obs.get("aspects", [1.17, 1.28, 1.40])
             )
         if "hoop" in obs:
             result["face_candidates_degrees"] = [

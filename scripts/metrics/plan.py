@@ -167,13 +167,26 @@ def frame_state(shots, f):
     )
     active = bisect_right([contact(s) for s in shots], f) - 1
     per = LAYOUT["columns_per_page"]
-    lo = max(0, active) // per * per
+    # The ending retains its own photo and copy, without five unscored cells
+    # or a new blank page when it follows a full table.
+    count = len(shots) - int(bool(shots[-1].get("coda")))
+    lo = max(0, min(active, count - 1)) // per * per
+
+    def visible_cells(s):
+        row = list(values(s, f))
+        for i, k in enumerate(NAMES):
+            m = s["metrics"][k]
+            frames = m.get("recheck", {}).get("frames", [])
+            if "missing" in m and frames and f >= max(contact(s), max(frames)):
+                row[i] = "未测"
+        return tuple(row)
+
     return {
         "current": current,
         "active": active,
         "page": lo,
         "copy": current >= 0 and shots[current]["note"]["from"] <= f,
-        "values": tuple(values(s, f) for s in shots[lo : lo + per]),
+        "values": tuple(visible_cells(s) for s in shots[lo : min(count, lo + per)]),
         "points": tuple(
             i for i, s in enumerate(shots) if landed(s) is not None and landed(s) <= f
         ),
@@ -196,6 +209,15 @@ def validate(p, identity):
         "素材或计划格式不匹配，请重新绑定原片",
     )
     w, h, n = identity["width"], identity["height"], identity["frames"]
+    if "audio_alignment" in p:
+        audio = p["audio_alignment"]
+        require(
+            isinstance(audio, dict)
+            and number(audio.get("lag_seconds"))
+            and abs(audio["lag_seconds"]) < n / identity["fps"]
+            and text(audio.get("basis")),
+            "音画校正须有本片时差与依据",
+        )
 
     def frame(f):
         return type(f) == int and 0 <= f < n
@@ -319,6 +341,13 @@ def validate(p, identity):
                 k + " 依据或显示时间缺失",
             )
             value = v["value"]
+            if k == "face" and "sample_frame" in v:
+                need(
+                    frame(v["sample_frame"])
+                    and v["sample_frame"] == photo["frame"]
+                    and v["from"] >= v["sample_frame"],
+                    "拍面估角须绑定同一张近触球原帧，不能提前显示",
+                )
             if k == "face" and value == "near":
                 continue
             if k == "depth" and isinstance(value, list):
