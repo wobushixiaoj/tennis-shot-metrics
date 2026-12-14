@@ -1,0 +1,30 @@
+{
+  "name": "tennis-shot-metrics",
+  "canvas": [1080, 1440],
+  "fps": 30,
+  "speed": 1.1,
+  "end_read_seconds": 2.5,
+  "main": [0, 150, 1080, 528],
+  "court": [742, 80, 290, 150],
+  "copy": [52, 776, 515, 211],
+  "detail": [580, 758, 448, 214],
+  "photo_width": 329,
+  "table": [52, 1026, 976, 342],
+  "columns_per_page": 11,
+  "rows": [
+    ["height", "击球高", "m", 54, "bone"],
+    ["face", "拍面", "°", 100, "jade"],
+    ["launch", "出球仰角", "°", 146, "honey"],
+    ["clearance", "球高", "m", 199, "honey"],
+    ["depth", "球深", "m", 245, "bone"]
+  ],
+  "opening": ["先看球从哪里打出。", "越网时记下高度，", "第一跳再记离网多远。"],
+  "ink": {
+    "paper": "#f6f6ed", "ink": "#1b392e", "muted": "#395a4b", "green": "#2b7956",
+    "rule": "#b1c4b1", "deep": "#132b2a", "jade": "#8dedd0", "honey": "#f8c870",
+    "bone": "#f1f4e9", "sub": "#9eb7ae", "ridge": "#3a5550"
+  },
+  "transition_seconds": 0.15,
+  "motion_samples": 12,
+  "ball_trail_seconds": 0.52
+}

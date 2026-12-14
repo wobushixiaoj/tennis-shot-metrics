@@ -1,0 +1,35 @@
+# 本地执行
+
+使用 Python 3.11 或 3.12，在技能根目录执行。确保存储和虚拟环境在可写目录内，原片路径可含空格。依赖含 FFmpeg 二进制查找器。缺中文字体时设 `TENNIS_FONT` 指向本机已获授权的简体中文字体，例如 Noto Sans CJK SC Bold。TTC 用 `TENNIS_FONT_INDEX` 指定字形索引，可选 `TENNIS_DIGITS` 设窄体数字字体。字体、模型和样本不从作者电脑读取。
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python scripts/shot.py doctor
+python scripts/shot.py inspect "$VIDEO" "$RUN"
+python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
+```
+
+`VIDEO` 为绝对视频路径，`RUN` 为尚未使用的本地目录。Windows 使用虚拟环境中的 python.exe。示例帧号只说明语法。加 `--crop X Y W H` 可查看局部。inspect 保存原片摘要、24 格以内的总览和空白计划，不产生动作结论。已知拍数可用 `--shots N`，也可在识别后按拍数复制空白对象。以连续原片核实总览可能漏掉的挥拍。按原片恒定帧率、零起点帧号处理，变帧率或音视频起点不一致须先在独立代理片上核实映射与原声同步。
+
+## Agent 填写 plan.json
+
+保留自动生成的 `source`。裁剪按 [母版](../assets/layout.json) 的主景宽高比进行。`camera` 是有序的 `[原帧,左,上,宽]`，坐标均来自解码原图。优先固定，必要时少量平滑移动。以下为 `shots` 数组每项的字段。
+
+- `events` 四个键为 opponent_contact、preparation、bounce、player_contact，每个值含 `frame`、`interval: [最早帧,最晚帧]`、`basis`。写清看到了什么，允许附本地证据路径。缺证据先补查。每拍文字事实放入 `observation`。
+- `photo` 记录触球区间内的 `frame`、特写裁框的 `center: [x,y]` 和 `width`。同时容纳球和拍框。可辨框沿时附 `rim: [[上端x,y],[下端x,y],水平宽度]`。右侧角度图由独立的拍面数据驱动。
+- `crossing` 用 `frame,ball,tape,basis` 绑定过网原帧、球心和同处网带顶的位置。回球首跳 `landing` 用 `frame,ball,from,court,basis`，其中 `from` 为确认后揭示帧，`court` 为横向距中线和纵向距网的米数。像素点均为 [x,y]。不能确认时使用 null，未标定位置可省 court。
+- `metrics` 中 height、face、launch、clearance、depth 各自填 `{"value": 数值, "from": 能展示的首帧, "basis": "来源帧、参照和取值方法"}` 或 `{"missing": "补查后仍缺的依据"}`。单位依母版。近直无法分正负可用字符串 `near`。球深可用两端递增的米数数组。首跳与球深同帧揭示。读数来自估计，按[取证方法](shot-evidence.md)核对。
+- `note` 填 `lines`、`from`、`uses`。第一行作判断，后面至多两行补充，字太宽时改写。uses 填判断引用的指标键列表，from 不能早于它们。只依动作时列表可空。可选 `take` 延缓特写和拍次切换，保证上一拍有完整阅读时间。最后一次确为非评估收尾才设 `coda: true`、`coda_reason`，同样保留四事件及有依据的回看文字。
+- `tracks` 的 arm、leg 各为 `[帧,近端x,y,远端x,y]` 数组，分别记录持拍前臂、支撑小腿。racket 和 ball 各为 `[帧,x,y]` 数组，分别是拍心和本人离拍后的目标球。没有观测就断开。可加 `pose`，每行 `[帧,COCO顺序的17个关节点]`，不可见点填 null。身体数据默认每帧采样，实际降采样时用 `body_stride` 指明步长。只有连续可辨位置才有短弧。禁止用腕点填拍心或球心。
+
+## 同计划预览和导出
+
+```sh
+python scripts/shot.py check "$VIDEO" "$RUN/plan.json"
+python scripts/shot.py preview "$VIDEO" "$RUN/plan.json" "$RUN/preview"
+python scripts/shot.py render "$VIDEO" "$RUN/plan.json" "$RUN/final"
+```
+
+preview 可附 `--frames` 查看指定的多个原帧。每次用新目录。成片保留现场声并按同一倍率调整时长，末尾静音留读。输出 `review.mp4`、`index.html`、`shots.md`、`evidence.json`、`layout.json`、`audit.json`。目录包含个人证据，不要整包上传。浏览器直接打开本地 index.html，实播核对首中尾、倍速、跳转、重试和重新打开。检查音效是否单次且与首次触球同步，控件是否遮住表格，实际停留是否够读。将检查结果与文件摘要和最终地址一起留存。audit 的 pending 表示程序未替人工判断，别用它声称已验收。

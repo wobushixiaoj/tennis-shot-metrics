@@ -1,0 +1,17 @@
+*
+!/.gitignore
+!/README.md
+!/SKILL.md
+!/requirements.txt
+!/agents/
+!/agents/openai.yaml
+!/assets/
+!/assets/layout.json
+!/references/
+!/references/*.md
+!/scripts/
+!/scripts/*.py
+!/scripts/metrics/
+!/scripts/metrics/*.py
+!/tests/
+!/tests/*.py

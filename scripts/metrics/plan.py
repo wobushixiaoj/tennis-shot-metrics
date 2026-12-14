@@ -1,0 +1,353 @@
+"""Bindings use decoded source-frame indices. A value and its reveal belong to the same shot."""
+
+from pathlib import Path
+from hashlib import sha256
+import json, math
+from bisect import bisect_right
+from .face_dial import face_read
+
+ROOT = Path(__file__).resolve().parents[2]
+LAYOUT = json.loads((ROOT / "assets/layout.json").read_text(encoding="utf8"))
+NAMES = [r[0] for r in LAYOUT["rows"]]
+EVENTS = ("opponent_contact", "preparation", "bounce", "player_contact")
+
+
+def digest(path):
+    h = sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024**2), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def write(path, obj):
+    Path(path).write_text(
+        json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+        encoding="utf8",
+    )
+
+
+def read(path):
+    return json.loads(Path(path).read_text(encoding="utf8"))
+
+
+def require(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def number(n):
+    return type(n) in (int, float) and math.isfinite(n)
+
+
+def text(s):
+    return isinstance(s, str) and s.strip() and "\n" not in s
+
+
+def blank():
+    return {
+        "events": {k: {"frame": None, "interval": [], "basis": ""} for k in EVENTS},
+        "observation": "",
+        "note": {"lines": [], "from": None, "uses": []},
+        "photo": {"frame": None, "center": [], "width": None},
+        "crossing": None,
+        "landing": None,
+        "metrics": {k: {"missing": ""} for k in NAMES},
+        "tracks": {"arm": [], "leg": [], "racket": [], "ball": []},
+    }
+
+
+def contact(s):
+    return s["events"]["player_contact"]["frame"]
+
+
+def display(k, v):
+    if v is None:
+        return ""
+    if k == "face":
+        return "近直" if v == "near" else face_read(v)
+    if k == "depth" and isinstance(v, list):
+        return "–".join(f"{x:g}" for x in v)
+    if k == "launch":
+        return str(round(v))
+    return f"{v:.1f}"
+
+
+def ready(s, k):
+    x = s["metrics"][k]
+    if "value" in x:
+        return x["from"]
+    return None
+
+
+def values(s, f):
+    return tuple(
+        (
+            display(k, s["metrics"][k]["value"])
+            if ready(s, k) is not None and f >= ready(s, k)
+            else ""
+        )
+        for k in NAMES
+    )
+
+
+def landed(s):
+    pt = s.get("landing")
+    return pt.get("from", pt["frame"]) if pt and pt.get("court") is not None else None
+
+
+def frame_state(shots, f):
+    # The photo and the finding change ownership together. No old copy beside a new shot.
+    current = (
+        bisect_right(
+            [max(contact(s), s["photo"]["frame"], s.get("take", 0)) for s in shots], f
+        )
+        - 1
+    )
+    active = bisect_right([contact(s) for s in shots], f) - 1
+    per = LAYOUT["columns_per_page"]
+    lo = max(0, active) // per * per
+    return {
+        "current": current,
+        "active": active,
+        "page": lo,
+        "copy": current >= 0 and shots[current]["note"]["from"] <= f,
+        "values": tuple(values(s, f) for s in shots[lo : lo + per]),
+        "points": tuple(
+            i for i, s in enumerate(shots) if landed(s) is not None and landed(s) <= f
+        ),
+    }
+
+
+def camera(keys, f):
+    j = bisect_right([k[0] for k in keys], f)
+    if j in (0, len(keys)):
+        return keys[0 if j == 0 else -1][1:]
+    a, b = keys[j - 1 : j + 1]
+    t = (f - a[0]) / (b[0] - a[0])
+    u = t * t * (3 - 2 * t)
+    return [round(x + (y - x) * u) for x, y in zip(a[1:], b[1:])]
+
+
+def validate(p, identity):
+    require(
+        p.get("schema") == "tennis-shot-metrics/1" and p.get("source") == identity,
+        "素材或计划格式不匹配，请重新绑定原片",
+    )
+    w, h, n = identity["width"], identity["height"], identity["frames"]
+
+    def frame(f):
+        return type(f) == int and 0 <= f < n
+
+    def point(v):
+        return (
+            isinstance(v, list)
+            and len(v) == 2
+            and all(map(number, v))
+            and 0 <= v[0] < w
+            and 0 <= v[1] < h
+        )
+
+    require(text(p.get("title")) and len(p["title"]) <= 12, "需简短片名")
+    require(p.get("camera"), "请确定保留人、脚、拍和过网的取景")
+    last = -1
+    for f, x, y, width in p["camera"]:
+        require(
+            frame(f)
+            and f > last
+            and all(type(v) == int for v in [x, y, width])
+            and x >= 0
+            and y >= 0
+            and width > 0
+            and x + width <= w
+            and y + round(width * LAYOUT["main"][3] / LAYOUT["main"][2]) <= h,
+            "取景越界或时序错误",
+        )
+        last = f
+    shots = p.get("shots")
+    require(shots, "逐拍记录为空")
+    prev = -1
+    for i, s in enumerate(shots):
+        label = f"第{i+1}拍 "
+
+        def need(ok, why):
+            require(ok, label + why)
+
+        events = s.get("events", {})
+        for k in EVENTS:
+            ev = events.get(k, {})
+            iv = ev.get("interval", [])
+            f = ev.get("frame")
+            need(
+                frame(f)
+                and len(iv) == 2
+                and all(map(frame, iv))
+                and iv[0] <= f <= iv[1]
+                and text(ev.get("basis")),
+                "未解决的事件 " + k,
+            )
+        opp, prep, bounce, t = [events[k]["frame"] for k in EVENTS]
+        need(
+            prev < opp < bounce < t and prev < prep <= t,
+            "检查来球、准备与触球的原片时钟",
+        )
+        prev = t
+        end = contact(shots[i + 1]) if i + 1 < len(shots) else n
+        need(frame(end) or end == n, "下一拍触球缺失")
+        need(text(s.get("observation")), "缺逐拍观察")
+        photo = s.get("photo", {})
+        iv = events["player_contact"]["interval"]
+        need(
+            frame(photo.get("frame")) and iv[0] <= photo["frame"] <= iv[1],
+            "特写需使用触球区间原帧",
+        )
+        need(
+            point(photo.get("center"))
+            and number(photo.get("width"))
+            and 2 <= photo["width"] <= w
+            and photo["width"] * LAYOUT["detail"][3] / LAYOUT["photo_width"] <= h,
+            "特写裁框不合法",
+        )
+        if "rim" in photo:
+            need(
+                len(photo["rim"]) == 3
+                and all(point(v) for v in photo["rim"][:2])
+                and number(photo["rim"][2])
+                and photo["rim"][2] > 0,
+                "拍框标记无效",
+            )
+        cross = s.get("crossing")
+        land = s.get("landing")
+        for ob in [cross, land]:
+            if ob is None:
+                continue
+            need(
+                frame(ob.get("frame"))
+                and t < ob["frame"] < end
+                and point(ob.get("ball"))
+                and text(ob.get("basis")),
+                "回球证据或球心无效",
+            )
+        if cross and "tape" in cross:
+            need(point(cross["tape"]), "网带坐标无效")
+        if land:
+            need(not cross or land["frame"] > cross["frame"], "首跳必须晚于过网")
+            need(
+                frame(land.get("from", land["frame"]))
+                and land["frame"] <= land.get("from", land["frame"]) < end,
+                "首跳显示时间错误",
+            )
+            if land.get("court") is not None:
+                need(
+                    len(land["court"]) == 2
+                    and all(map(number, land["court"]))
+                    and land["court"][1] >= 0,
+                    "落点必须为对场坐标",
+                )
+        for k in NAMES:
+            v = s.get("metrics", {}).get(k, {})
+            if "value" not in v:
+                need(text(v.get("missing")), "缺测原因未说明 " + k)
+                continue
+            need(
+                "missing" not in v
+                and text(v.get("basis"))
+                and frame(v.get("from"))
+                and t <= v["from"] < end,
+                k + " 依据或显示时间缺失",
+            )
+            value = v["value"]
+            if k == "face" and value == "near":
+                continue
+            if k == "depth" and isinstance(value, list):
+                need(
+                    len(value) == 2
+                    and all(map(number, value))
+                    and 0 <= value[0] < value[1],
+                    "球深区间无效",
+                )
+            else:
+                need(
+                    number(value)
+                    and (k not in ("height", "depth") or value >= 0)
+                    and (k not in ("face", "launch") or abs(value) <= 90),
+                    k + " 数值错误",
+                )
+            if k == "launch":
+                need(v["from"] > t, "出球仰角需要离拍后的观测")
+            if k == "clearance":
+                need(
+                    cross and cross.get("tape") and v["from"] >= cross["frame"],
+                    "球高不能早于实球过网，须有当地网带",
+                )
+            if k == "depth":
+                need(land and v["from"] >= land["frame"], "球深必须来自回球首跳")
+                if land.get("court") is not None:
+                    need(v["from"] == landed(s), "小场与球深未同步")
+                    depth = land["court"][1]
+                    need(
+                        (
+                            value[0] <= depth <= value[1]
+                            if isinstance(value, list)
+                            else abs(depth - value) < 0.11
+                        ),
+                        "球深与小场落点不符",
+                    )
+        note = s["note"]
+        need(
+            isinstance(note.get("lines"), list)
+            and 1 <= len(note["lines"]) <= 3
+            and all(text(x) for x in note["lines"]),
+            "一条判断，最多两行说明",
+        )
+        take = s.get("take", t)
+        need(
+            frame(take)
+            and t <= take < end
+            and frame(note["from"])
+            and max(t, take, photo["frame"]) <= note["from"] < end,
+            "点评显示时刻不合法",
+        )
+        for field in note["uses"]:
+            need(
+                field in NAMES
+                and ready(s, field) is not None
+                and ready(s, field) <= note["from"],
+                "点评依赖的读数未到 " + field,
+            )
+        step = s.get("body_stride", 1)
+        need(
+            type(step) == int and 1 <= step <= max(1, round(identity["fps"] / 20)),
+            "检查身体采样步长",
+        )
+        prev_pose = -1
+        for fr, q in s.get("pose", []):
+            need(
+                frame(fr)
+                and prev_pose < fr < end
+                and fr >= min(prep, opp)
+                and len(q) == 17
+                and all(v is None or point(v) for v in q),
+                "姿态时间或坐标无效",
+            )
+            prev_pose = fr
+        for name, track in s.get("tracks", {}).items():
+            need(name in ("arm", "leg", "racket", "ball"), "轨迹类型无效")
+            prev_f = -1
+            for row in track:
+                need(
+                    len(row) == (5 if name in ("arm", "leg") else 3)
+                    and frame(row[0])
+                    and prev_f < row[0] < end
+                    and point(row[1:3])
+                    and (len(row) == 3 or point(row[3:5])),
+                    name + " 轨迹无效",
+                )
+                need(row[0] >= (t if name == "ball" else min(opp, prep)), "轨迹串拍")
+                prev_f = row[0]
+        if s.get("coda"):
+            need(
+                i == len(shots) - 1 and i > 0 and text(s.get("coda_reason")),
+                "仅末次非评估收尾可省点评，须有原因",
+            )
+    return len(shots) * len(EVENTS)

@@ -1,0 +1,4 @@
+interface:
+  display_name: "网球逐拍量化复盘"
+  short_description: "核对每拍的触球实帧、拍面角与回球高度深度，制作固定版式复盘视频"
+  default_prompt: "用 $tennis-shot-metrics 把这段连续正手对拉做成逐拍量化复盘视频，给我触球小图和逐拍表。"
