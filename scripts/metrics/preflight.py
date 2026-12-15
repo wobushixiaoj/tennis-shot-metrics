@@ -176,6 +176,7 @@ def probe(video=None, work_dir=None, independent=False):
         checks=results,
         agent_checks=[
             "打开原片连续帧及局部裁图，分清主体、拍框和同一颗球。无法看图时不可作动作判断。",
+            "优先用本地姿态工具或 scripts/pose.py 提取肩、髋，先核对同一人、左右和遮挡，再核对转动短弧。",
             "逐拍检查四事件和场地参照。球过网、远端首跳与身体遮挡由原帧确认。",
         ],
         tools=[

@@ -184,6 +184,7 @@ class Review(unittest.TestCase):
         joints = [None] * 17
         joints[5:11] = [[50, 20], [160, 20], [50, 60], [160, 60], [50, 100], [160, 100]]
         r.skeleton = [{32: joints}]
+        r.bearings = [{}]
 
         def visible():
             a = np.zeros((120, 210, 3), np.uint8)
@@ -204,6 +205,7 @@ class Review(unittest.TestCase):
         self.assertEqual(visible(), (True, False))
         r.tracks = [{}]
         r.skeleton = [{32: joints}]
+        r.bearings = [{}]
         del s["stroke"]
         self.assertEqual(visible(), (False, True))
 

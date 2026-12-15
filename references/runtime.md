@@ -53,7 +53,29 @@ python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 - `metrics` 中 height、face、launch、clearance、depth 各自填 `{"value": 数值, "from": 能展示的首帧, "basis": "来源帧、参照和取值方法"}` 或 `{"missing": "补查后仍缺的依据"}`。单位依母版。数值拍面必须用 `sample_frame` 绑定同一拍的 `photo.frame`。近直无法分正负可用字符串 `near`。球深可用两端递增的米数数组。首跳与球深同帧揭示。读数来自估计，按[取证方法](shot-evidence.md)核对。
 - 数字拍面在 `metrics.face.window` 存 [face_window](shot-evidence.md) 的原始标点数组，至少含触球中心 t−1、t、t+1 三帧和所选特写。邻帧被遮挡时可写 `{"frame":123,"missing":"具体遮挡"}`，至少两帧标点且所选帧必须可测。检查会重算框沿扰动，所选帧跨零不能填带符号数字。相邻帧方向不同或使用偏移帧会单列。仅能判近直或补证后仍不可测时，按下文记录 recheck，不造标点。
 - `note` 填 `lines`、`from`、`uses`。第一行给判断，后面至多两行补充。第一行约 11 个汉字，后两行各约 12 字，以实测宽度为准。uses 列全部引用指标，from 是全文证据齐备的帧，不能提前。要早出首行，另填 `lead_from` 和 `lead_uses`，后者只含首行引用的指标并须在 uses 中，纯动作可用空数组。首行原位保留，结果出现后再补全。首行也要等动作可见，不可提前说出球路、落点。最后一次确为非评估收尾才设 `coda: true`、`coda_reason`，同样保留四事件及有依据的回看文字。
-- `tracks` 的 arm、leg 各为 `[帧,近端x,y,远端x,y]` 数组，分别记录持拍前臂、支撑小腿。双手击球时可在 other_arm 独立记录另一前臂，不得复制主臂。COCO 左肩肘腕索引为 5、7、9，右侧为 6、8、10。单手时只连已确认的持拍侧，双手时按可见性分别连线，任一侧遮挡就断开该段。racket 和 ball 各为 `[帧,x,y]` 数组，分别是拍心和本人离拍后的目标球。没有观测就断开。可加 `pose`，每行 `[帧,COCO顺序的17个关节点]`，不可见点填 null。身体数据默认每帧采样，实际降采样时用 `body_stride` 指明步长。只有连续可辨位置才有短弧。禁止用腕点填拍心或球心。
+- `tracks` 的 arm、leg 各为 `[帧,近端x,y,远端x,y]` 数组，分别记录持拍前臂、支撑小腿。双手击球时可在 other_arm 独立记录另一前臂，不得复制主臂。COCO 左肩肘腕索引为 5、7、9，右侧为 6、8、10。单手时只连已确认的持拍侧，双手时按可见性分别连线，任一侧遮挡就断开该段。racket 和 ball 各为 `[帧,x,y]` 数组，分别是拍心和本人离拍后的目标球。没有观测就断开。按[肩髋取证](#肩髋取证)填写 `pose`，每行 `[帧,COCO顺序的17个关节点]`，不可见点填 null。身体数据默认每帧采样，实际降采样时用 `body_stride` 指明步长。只有连续可辨位置才有短弧。禁止用腕点填拍心或球心。
+
+### 肩髋取证
+
+每个有效拍在四事件之后、写点评之前执行。拍面或球路成为主重点时，肩髋仍属于主景。先用总览和连续局部选一个只覆盖目标球员、含全身且能容纳移动的原片裁框。先试本地工具。没有可用工具且允许安装依赖、联网时，由 Agent 在任务临时环境运行以下命令。已有通过验证的模型不用重复安装。首次使用的参考模型见 [Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/python)。只下载公开模型，源片和结果留在本地。
+
+```sh
+# 在原依赖环境之外另建临时环境，避免替换已有 OpenCV
+python -m venv "$RUN/pose-env"
+PY="$RUN/pose-env/bin/python"
+"$PY" -m pip install mediapipe Pillow imageio-ffmpeg
+MODEL="$RUN/pose.task"
+curl -fLsS https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task -o "$MODEL"
+"$PY" -c 'from hashlib import sha256; import sys; assert sha256(open(sys.argv[1],"rb").read()).hexdigest()=="59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"' "$MODEL" &&
+"$PY" scripts/pose.py "$VIDEO" "$RUN/plan.json" "$RUN/body" --crop "$X" "$Y" "$W" "$H" --model "$MODEL"
+```
+
+独立测试在 pose 命令末尾也加 `--independent`。Windows 用 `Scripts/python.exe`。X、Y、W、H 依次是本片裁框的左、上、宽、高像素。逐帧输出候选而不改计划。若同框多人、目标离开裁框或单侧遮挡，重新选框、局部取证或撤下对应点。分段复查同样只读本次原片。
+
+1. 实看 `body/pose-XX.jpg` 并检查转回、最窄肩线、触球前后和异常跳变的原图。模型置信度不证明关节可见。将 `candidates.json` 的 source、run、shot 和 contact 与本次逐拍计划匹配后，把已核对的每拍 `pose` 和 `turn_xz` 写到同名字段，记录 `turn_basis` 的模型、帧段和核对方法。候选按原片每帧采样，使用 `body_stride: 1`。不可见点在两组数据里都填 null。严禁按其他人、上一拍或外部样例补点。
+2. `pose` 使用 COCO 17 点。至少检查左肩、右肩、左髋、右髋的 5、6、11、12 号点。可用原帧直接取这四点，其余未知点填 null。`turn_xz` 仅供有空间估计的模型，每行 `[帧,左肩XZ,右肩XZ,左髋XZ,右髋XZ]`，每点为以米计的模型坐标 [向右,向远]。绝不能将二维图像的 y 当作 z。没有空间依据就省略 turn_xz，注明只能看到轴线。
+3. `check` 在准备至触球的较早段和最后一段分别检查两轴。分段只用于抽检，不是技术阶段或动作标准。每轴每段在输出时钟上至少连续可见三帧才免补查。裁出画面、两端重叠、发生换侧或间断会影响可见性。遇缺口打开 `recover` 的 torso 图并用 `sheet --crop` 放大。确实不可恢复时在 `track_recheck.shoulders` 或 `track_recheck.hips` 写 frames 和 method，同一轴的记录须覆盖各缺口窗口，每段至少两帧，只有一帧时记录该帧。写明遮挡或工具限制，不能仅以未安装工具代替复查。
+4. 轴线和转幅分开审。主景轴线取原图两端。短弧取最近至多 0.24 源秒连续姿态在 XZ 平面的方向变化，端点用短窗中位数，过小、突跳、缺帧、左右不符或重叠时不画。角度变化不足 11° 不画弧，仅用于抑制闪动。顶栏只在本拍触球后显示，肩髋只配对同一时间段。只有一个部位支持时，另一项显示短横线。查 `review.json` 的 turn 和逐拍表定位实际时间，axes 的 tilt_deg 只表示画面倾斜。出现反向跳动先回查，必要时清除对应空间估计。若只有轴线或缺少部分转幅，交付时单列说明。
 
 ### 对齐点评和画面
 

@@ -1,6 +1,8 @@
 """Source-bound visual cues, timing and measurement checks for new runs."""
 
 import math
+from .torso import audit_axes, AXES, history, paired_change
+import numpy as np
 from .plan import contact, ready, require, text, LAYOUT, camera
 
 # COCO indices are anatomical, independent of camera orientation.
@@ -106,6 +108,7 @@ def check_focus(p, i):
         stride = s.get("body_stride", 1)
         # Inspect actual visible coordinates, including the source-to-canvas crop.
         frames = set()
+        skeleton = dict(s.get("pose", []))
         for f, pts in samples.items():
             x, y, width = camera(p["camera"], f)
             height = round(width * LAYOUT["main"][3] / LAYOUT["main"][2])
@@ -113,6 +116,23 @@ def check_focus(p, i):
                 x <= u < x + width and y <= v < y + height
                 for u, v in (pts[:2], pts[2:])
             ):
+                if target in AXES:
+
+                    def project(v):
+                        return (np.asarray(v) - [x, y]) * np.divide(
+                            LAYOUT["main"][2:], [width, height]
+                        )
+
+                    if (
+                        len(
+                            history(
+                                skeleton, f, stride, target, project, p["source"]["fps"]
+                            )
+                        )
+                        < 2
+                        or f > t + 0.2 * p["source"]["fps"]
+                    ):
+                        continue
                 frames.add(f)
         # Raw samples can fall entirely between encoded frames, especially at 120 fps.
         rate = p["source"]["fps"] * LAYOUT["speed"] / LAYOUT["fps"]
@@ -254,6 +274,7 @@ def review(p):
         seconds = (until - note["from"]) / p["source"]["fps"] / LAYOUT["speed"]
         if next_lead is None:
             seconds += LAYOUT["end_read_seconds"]
+        axes = list(audit_axes(p, s))
         rows.append(
             dict(
                 shot=i + 1,
@@ -263,6 +284,8 @@ def review(p):
                 read_seconds=round(seconds, 2),
                 lines=note["lines"],
                 face=face,
+                axes=axes,
+                turn={k: paired_change(axes, k) for k in ("early", "late")},
             )
         )
     return rows

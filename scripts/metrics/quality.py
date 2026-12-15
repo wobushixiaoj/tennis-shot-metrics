@@ -1,10 +1,13 @@
 """Check that a rendered comparison has observable inputs. Never score the stroke."""
 
 import numpy as np
+from .torso import audit_axes
 from .plan import NAMES, contact, text
 from .stroke_evidence_clock import observed_segments
 
-LAYERS = dict(arm="持拍臂", leg="腿部", racket="拍心", ball="出球")
+LAYERS = dict(
+    arm="持拍臂", leg="腿部", racket="拍心", ball="出球", shoulders="肩线", hips="髋线"
+)
 
 
 def calibration(plan):
@@ -151,10 +154,44 @@ def assess(plan):
                         f"第{n}拍 {LAYERS[key]}无连续观测，补查 F{bounds[0]}–{bounds[1]}"
                     )
             layers.append(row)
-    gaps = [r for r in layers if r["segments"] == 0]
+        if plan.get("run"):
+            for row in audit_axes(plan, s):
+                lo, hi = row["window"]
+                key = row["key"]
+                complete = row["longest"] >= 3
+                row.update(
+                    shot=n, segments=max(row["longest"] - 1, 0), incomplete=not complete
+                )
+                if not complete:
+                    proof = checks.get(key)
+                    row["recheck"] = proof
+                    # One per-axis log may span both sampling bands. Validate the
+                    # whole log against this shot, then require evidence per gap.
+                    valid = reviewed(
+                        proof, s["events"]["preparation"]["frame"], contact(s)
+                    )
+                    row["needs_review"] = not (
+                        valid
+                        and reviewed(
+                            dict(
+                                proof,
+                                frames=[f for f in proof["frames"] if lo <= f <= hi],
+                            ),
+                            lo,
+                            hi,
+                        )
+                    )
+                    if row["needs_review"]:
+                        issues.append(
+                            f"第{n}拍 {LAYERS[key]}成片连续可见不足 3 帧，查 F{lo}–{hi} 的两端、遮挡和裁框"
+                        )
+                layers.append(row)
+    gaps = [r for r in layers if r["segments"] == 0 or r.get("incomplete")]
     if issues:
         level = "pending"
-    elif not pairs or not any(r["segments"] for r in layers):
+    elif not pairs or not any(
+        r["segments"] and not r.get("incomplete") for r in layers
+    ):
         level = "diagnostic"
     elif gaps or missing:
         level = "limited"
@@ -184,11 +221,13 @@ def describe(result):
     msg = f"{title}。有触球与回球对照 {len(result['paired'])} 拍。"
     if result["unpaired"]:
         msg += "缺少一侧读数的拍次 " + "、".join(map(str, result["unpaired"])) + "。"
-    gaps = [
-        f"第{r['shot']}拍{LAYERS[r['key']]}"
-        for r in result["layers"]
-        if not r["segments"]
-    ]
+    gaps = sorted(
+        {
+            f"第{r['shot']}拍{LAYERS[r['key']]}"
+            for r in result["layers"]
+            if not r["segments"] or r.get("incomplete")
+        }
+    )
     if gaps:
-        msg += "无连续观测 " + "、".join(gaps) + "。"
+        msg += "连续观测不足 " + "、".join(gaps) + "。"
     return msg

@@ -114,6 +114,7 @@ def blank():
         "crossing": None,
         "landing": None,
         "metrics": {k: {"missing": ""} for k in NAMES},
+        "pose": [],
         "tracks": {"arm": [], "other_arm": [], "leg": [], "racket": [], "ball": []},
     }
 
@@ -131,6 +132,8 @@ def display(k, v):
         return "–".join(f"{x:g}" for x in v)
     if k == "launch":
         return str(round(v))
+    if k == "clearance" and 0 < v < 0.05:
+        return "<0.1"
     return f"{v:.1f}"
 
 
@@ -447,6 +450,34 @@ def validate(p, identity):
                 "姿态时间或坐标无效",
             )
             prev_pose = fr
+        need(isinstance(s.get("turn_xz", []), list), "转动估计须按原帧提供")
+        if s.get("turn_xz"):
+            need(text(s.get("turn_basis")), "转动估计需注明姿态模型、原帧与核对方法")
+            available = dict(s.get("pose", []))
+            prev_turn = -1
+            for row in s["turn_xz"]:
+                need(
+                    isinstance(row, list)
+                    and len(row) == 5
+                    and frame(row[0])
+                    and prev_turn < row[0]
+                    and row[0] in available,
+                    "肩髋估计须对应本拍原帧，按帧递增",
+                )
+                prev_turn = row[0]
+                need(
+                    all(
+                        pt is None
+                        or (
+                            available[row[0]][j] is not None
+                            and isinstance(pt, list)
+                            and len(pt) == 2
+                            and all(number(n) for n in pt)
+                        )
+                        for j, pt in zip((5, 6, 11, 12), row[1:])
+                    ),
+                    "遮挡或无效肩髋不能计算转动",
+                )
         for name, track in s.get("tracks", {}).items():
             need(name in ("arm", "other_arm", "leg", "racket", "ball"), "轨迹类型无效")
             prev_f = -1

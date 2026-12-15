@@ -20,6 +20,7 @@ from .plan import (
     landed,
 )
 from .editorial import focus_points, JOINTS, lead_at, sampled_frame
+from .torso import AXES, history, paint, sweep
 from .face_dial import face_tip
 from .motion_ribbon import motion_ribbon, JADE, COPPER
 from .evidence_ink import impact, light_trail, ring, stroke, GOLD, MINT
@@ -299,6 +300,15 @@ class Renderer:
         self.shots = plan["shots"]
         self.fps = plan["source"]["fps"]
         self.guide = detail()
+        self.turns = {
+            row["shot"] - 1: row["turn"]["late"] for row in findings if row.get("turn")
+        }
+        self.keys = {
+            row["key"]
+            for record in findings
+            for row in record.get("axes", [])
+            if row["visible"]
+        }
         self.intro = card(L["opening"])
         self.cards = []
         self.leads = []
@@ -307,6 +317,9 @@ class Renderer:
         self.plain = []
         self.tracks = []
         self.skeleton = []
+        self.bearings = [
+            {f: v for f, *v in shot.get("turn_xz", [])} for shot in self.shots
+        ]
         self.frames = [contact(s) for s in self.shots]
         self.total = len(self.shots) - int(bool(self.shots[-1].get("coda")))
         self.points = [
@@ -454,14 +467,13 @@ class Renderer:
             return
         samples = self.skeleton[i]
         step = self.shots[i].get("body_stride", 1)
-        q = next((samples[k] for k in range(f, f - step, -1) if k in samples), None)
+        k = sampled_frame(samples, f, step)
+        q = samples.get(k)
         if q:
             overlay = pic.copy()
             for a, b in [
-                (5, 6),
                 (5, 11),
                 (6, 12),
-                (11, 12),
                 (11, 13),
                 (13, 15),
                 (12, 14),
@@ -475,26 +487,32 @@ class Renderer:
                     stroke(overlay, u, u + 0.24 * (v - u), (119, 183, 163), 2)
                     stroke(overlay, v, v + 0.2 * (u - v), (119, 183, 163), 2)
                 else:
-                    stroke(
-                        overlay,
-                        u,
-                        v,
-                        (
-                            (136, 220, 193)
-                            if (a, b) in ((5, 6), (11, 12))
-                            else (102, 192, 172)
-                        ),
-                        2,
-                        1,
-                    )
-            cv2.addWeighted(overlay, 0.5, pic, 0.5, 0, dst=pic)
-        if active and f >= lead_at(self.shots[i]):
+                    stroke(overlay, u, v, (102, 192, 172), 2, 1)
+            cv2.addWeighted(overlay, 0.54, pic, 0.46, 0, dst=pic)
+            overlay = pic.copy()
+            for key in AXES:
+                seq = history(samples, k, step, key, project, self.fps)
+                estimate = sweep(seq, self.bearings[i], k, step, key)
+                paint(
+                    overlay,
+                    seq,
+                    key,
+                    estimate=estimate,
+                    emphasis=active and key == target and f >= lead_at(self.shots[i]),
+                )
+            strength = 0.96 if age <= 0 else 0.96 * max(0, 1 - age / 0.24)
+            cv2.addWeighted(overlay, strength, pic, 1 - strength, 0, dst=pic)
+        if active and target not in AXES and f >= lead_at(self.shots[i]):
             self.highlight(pic, i, f, project, target, step)
         wrist = None
         for name, color in (("leg", JADE), ("arm", COPPER), ("other_arm", COPPER)):
-            if target in JOINTS and (
-                (name == "leg" and target.endswith("_foot"))
-                or (name != "leg" and target.endswith("_arm"))
+            if (
+                active
+                and target not in AXES
+                and (
+                    (name == "leg" and target.endswith("_foot"))
+                    or (name != "leg" and target.endswith("_arm"))
+                )
             ):
                 continue
             pts = tr.get(name, {})
@@ -520,10 +538,10 @@ class Renderer:
                 seq[::-1],
                 np.ones((len(seq), 2), bool),
                 color,
-                (0.28 if target in JOINTS else 0.57 if overlap else 0.93)
+                (0.28 if active else 0.57 if overlap else 0.93)
                 * max(0, min(1, 1 - age / 0.18)),
                 foot=name == "leg",
-                bracket=not overlap and target not in JOINTS,
+                bracket=not overlap and not active,
             )
         rack = tr.get("racket", {})
         if rack and age >= -0.25:
@@ -549,25 +567,19 @@ class Renderer:
                 break
             seq.append(project(points[k].reshape(2, 2)))
         foot = target.endswith("_foot")
-        color = JADE if foot or target == "hips" else COPPER
-        if target in ("shoulders", "hips"):
-            a, b = seq[0]
-            stroke(pic, a, b, color[1], 5, 2)
-            for point in (a, b):
-                ring(pic, point, (9, 9), color[2], 3, [(20, 150), (200, 330)], 1)
-        else:
-            motion_ribbon(
-                pic, seq[::-1], np.ones((len(seq), 2), bool), color, 1.0, foot=foot
-            )
-            ring(
-                pic,
-                seq[0][1],
-                (21, 21),
-                color[1],
-                3,
-                [(12, 114), (136, 236), (256, 348)],
-                1,
-            )
+        color = JADE if foot else COPPER
+        motion_ribbon(
+            pic, seq[::-1], np.ones((len(seq), 2), bool), color, 1.0, foot=foot
+        )
+        ring(
+            pic,
+            seq[0][1],
+            (21, 21),
+            color[1],
+            3,
+            [(12, 114), (136, 236), (256, 348)],
+            1,
+        )
 
     def frame(self, raw, f):
         state = frame_state(self.shots, f)
@@ -577,6 +589,38 @@ class Renderer:
         d = ImageDraw.Draw(im)
         d.rounded_rectangle((52, 56, 59, 93), 3, fill=C["green"])
         txt(d, 80, 54, self.heading, 42, "ink")
+        if self.keys:
+            # Keep the two labels in place. Both readings refer to one short
+            # pre-contact window and clear at the next preparation.
+            turn = (
+                self.turns.get(i)
+                if i >= 0 and f >= self.frames[i] and not state["history"]
+                else None
+            )
+            compact = font(42).getlength(self.heading) > 196
+            top = 102 if compact else 59
+            if turn:
+                txt(
+                    d,
+                    346 if compact else 284,
+                    top + 3,
+                    "转幅" if compact else "触球前转幅",
+                    29,
+                    "muted",
+                )
+            for x, key, label, color in [
+                (449, "shoulders", "肩", "#b35326"),
+                (594, "hips", "髋", "#207960"),
+            ]:
+                if key not in self.keys:
+                    continue
+                txt(d, x, top, label, 34, color)
+                if turn:
+                    amount = f"≈{turn[key]}°" if key in turn else "—"
+                    txt(d, x + 43, top + 1, amount, 32, "ink")
+                else:
+                    d.line((x + 45, top + 18, x + 80, top + 18), color, 4)
+                    d.ellipse((x + 75, top + 13, x + 85, top + 23), fill=color)
         num = min(self.total, L["columns_per_page"])
         j = max(0, active - state["page"])
         for k in range(num):

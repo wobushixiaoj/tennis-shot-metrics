@@ -1,4 +1,4 @@
 interface:
   display_name: "网球逐拍量化复盘"
-  short_description: "逐拍复盘正反手混合回合，对照触球实帧、拍面角、球高与球深"
+  short_description: "逐拍复盘正反手混合回合，对照肩髋转动、触球实帧、拍面和球路"
   default_prompt: "用 $tennis-shot-metrics 复盘这段网球回合。一次完成逐拍判断、补测和出片，交付已实播的复盘视频、逐拍表和代表图。"

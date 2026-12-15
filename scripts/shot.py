@@ -31,7 +31,7 @@ if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
         check_delivery,
         LABELS,
     )
-    from metrics.quality import describe, LABELS_BY_LEVEL
+    from metrics.quality import describe, LABELS_BY_LEVEL, LAYERS
     from metrics.run import begin, verify_run, lineage, describe_run
     from metrics.playback import verify
     from metrics.editorial import review
@@ -161,6 +161,14 @@ def write_table(p, dst, origins=None, findings=()):
                 for x in report["gaps"]
                 if x["shot"] == i
             )
+            limitations = {
+                LAYERS[r["key"]] + " " + r["recheck"]["method"]
+                for r in quality["layers"]
+                if r["shot"] == i
+                and r.get("recheck")
+                and r.get("needs_review") is False
+            }
+            notes = " / ".join(filter(None, [notes, *sorted(limitations)]))
             if notes:
                 details.append(f"- 第{i}拍　" + notes)
             face = s["metrics"]["face"]
@@ -176,6 +184,32 @@ def write_table(p, dst, origins=None, findings=()):
                     LABELS_BY_LEVEL[quality["level"]],
                     notes,
                 ]
+            )
+    if findings and any(x.get("axes") for x in findings):
+        details.append("## 肩髋转动复核")
+        details.append(
+            "橙色为肩，青色为髋。下列角度仅指短弧对应时段内模型估计的方向变化量，取绝对值。各时段可能不同，不能相减作肩髋分离角，也不代表整拍转幅或发力大小。片头区域在触球后保留本拍触球前那一段的估计。短横线表示没有同时段的可靠估计，不能读作零。"
+        )
+        for finding in findings:
+            items = []
+            for name, label in (("early", "准备段"), ("late", "触球前")):
+                section = finding["turn"][name]
+                if section:
+                    parts = "、".join(
+                        f"{LAYERS[key]}约 {section[key]}°"
+                        for key in ("shoulders", "hips")
+                        if key in section
+                    )
+                    items.append(
+                        f'{label} F{section["first"]}–{section["last"]} {parts}'
+                    )
+            details.append(
+                f'- 第{finding["shot"]}拍　'
+                + (
+                    "，".join(items)
+                    if items
+                    else "无可报告的连续转幅估计，以画面可见部位为准。"
+                )
             )
     for finding in findings:
         face = finding["face"]
@@ -365,18 +399,29 @@ def recover(src, p, dst):
             dict(shot=index, key=key, frames=frames, crop=crop, file=name)
         )
     quality = report["quality"]
+    torso_sheets = set()
     for row in quality["layers"]:
-        if row["segments"]:
+        if row["segments"] and not row.get("incomplete"):
             continue
         lo, hi = row["window"]
         # An overview for the agent, never fabricated trajectory samples.
         frames = np.linspace(lo, hi, min(12, hi - lo + 1), dtype=int).tolist()
-        name = f"s{row['shot']:02d}-track-{row['key']}.jpg"
+        key = row["key"]
+        if "phase" in row:
+            key = "torso-" + row["phase"]
+            if (row["shot"], key) in torso_sheets:
+                continue
+            torso_sheets.add((row["shot"], key))
+        name = f"s{row['shot']:02d}-track-{key}.jpg"
         sheet(src, dst / name, frames)
         report["sheets"].append(
-            dict(shot=row["shot"], key=row["key"], frames=frames, file=name)
+            dict(shot=row["shot"], key=key, frames=frames, file=name)
         )
     print(describe(quality), *quality["issues"], sep="\n")
+    if torso_sheets:
+        print(
+            "请 Agent 查看 torso 图，优先用 scripts/pose.py 取原片姿态，核对后再写入 pose 和 turn_xz，详见 references/runtime.md。"
+        )
     write(dst / "coverage.json", report)
     print(summary(report))
     print("补证图已保存，请实看后补测或记录 recheck，再继续 deliver。", dst, flush=True)
@@ -408,6 +453,13 @@ def review_sheets(path, r, findings, out, *, encoded):
                 frames.append(r.shots[i + 1]["events"]["preparation"]["frame"])
             else:
                 frames.append(n - 1)
+            # Show the actual preparation and forward motion even on a ball/face-led beat.
+            torso = [
+                v["example"]["source"]
+                for v in row.get("axes", [])
+                if v["example"] and v["key"] == "shoulders"
+            ]
+            frames = sorted(set(frames + torso))
             board = Image.new("RGB", (330 * len(frames), 470), "#132b2a")
             draw = ImageDraw.Draw(board)
             for k, f in enumerate(sorted(max(0, min(n - 1, v)) for v in frames)):
@@ -524,6 +576,15 @@ def run():
     quality = report["quality"]
     print(summary(report))
     print(describe(quality), *quality["issues"], sep="\n")
+    if p.get("run"):
+        for i, s in enumerate(p["shots"], 1):
+            if s.get("coda"):
+                continue
+            entries = [r for r in quality["layers"] if r["shot"] == i and "phase" in r]
+            if not any(r["arc_frames"] for r in entries):
+                print(
+                    f"第{i}拍无可用的转动短弧。查看 pose.py 及原片，无法核实则仅保留可见轴线并说明。"
+                )
     pending = report["outstanding"]
     if pending:
         print("待补查，运行 recover 获取原帧：" + "、".join(pending))
