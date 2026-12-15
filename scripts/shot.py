@@ -35,7 +35,7 @@ if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
     from metrics.run import begin, verify_run, lineage, describe_run
     from metrics.playback import verify
     from metrics.editorial import review
-    from metrics.render import Renderer, read_frame, font
+    from metrics.render import Renderer, read_frame, font, typography
 
     cv2.setNumThreads(2)
 
@@ -565,7 +565,7 @@ def run():
     out = a.output
     out.mkdir(parents=True, exist_ok=False)
     write(out / "evidence.json", p)
-    write(out / "layout.json", L)
+    write(out / "layout.json", dict(L, typography=typography()))
     write(out / "coverage.json", report)
     if "run" in p:
         write(out / "run.json", p["run"])

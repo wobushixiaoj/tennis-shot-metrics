@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from .plan import (
+    ROOT,
     LAYOUT as L,
     require,
     frame_state,
@@ -28,23 +29,12 @@ C = L["ink"]
 
 
 def font_path():
-    explicit = os.environ.get("TENNIS_FONT")
-    candidates = (
-        [explicit]
-        if explicit
-        else [
-            "/System/Library/Fonts/PingFang.ttc",
-            "/System/Library/Fonts/STHeiti Medium.ttc",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-            "C:/Windows/Fonts/msyhbd.ttc",
-        ]
-    )
-    for p in candidates:
-        if p and Path(p).is_file():
-            return p
-    raise ValueError(
-        "请设置 TENNIS_FONT 指向可读的中文字体，例如 NotoSansCJKsc-Bold.otf"
-    )
+    # A shipped face makes both text widths and stroke weights independent of the host.
+    path = Path(
+        os.environ.get("TENNIS_FONT", ROOT / "assets/RallyDisplaySC-Bold.otf")
+    ).expanduser()
+    require(path.is_file(), "请恢复包内字体或用 TENNIS_FONT 指定简体中文粗体")
+    return str(path)
 
 
 @lru_cache(None)
@@ -55,12 +45,44 @@ def font(n, digit=False):
     if digit and Path(din).is_file():
         return ImageFont.truetype(din, n)
     path = font_path()
-    index = int(
-        os.environ.get(
-            "TENNIS_FONT_INDEX", 2 if Path(path).name == "NotoSansCJK-Bold.ttc" else 0
+    index = (
+        int(
+            os.environ.get(
+                "TENNIS_FONT_INDEX",
+                2 if Path(path).name == "NotoSansCJK-Bold.ttc" else 0,
+            )
         )
+        if "TENNIS_FONT" in os.environ
+        else 0
     )
     return ImageFont.truetype(path, n, index=index)
+
+
+def typography():
+    def info(face):
+        family, weight = face.getname()
+        return dict(family=family, weight=weight, index=face.index)
+
+    return dict(
+        chinese=info(font(46)),
+        numbers=info(font(60, True)),
+        custom="TENNIS_FONT" in os.environ,
+    )
+
+
+@lru_cache(maxsize=1024)
+def check_glyphs(value):
+    face = font(32)
+    unknown = bytes(face.getmask(chr(0x378)))
+    missing = sorted(
+        {c for c in value if not c.isspace() and bytes(face.getmask(c)) == unknown}
+    )
+    require(
+        not missing,
+        "字体缺字 "
+        + "".join(missing)
+        + "，请通过 TENNIS_FONT 指定完整简体中文粗体后重试",
+    )
 
 
 def txt(d, x, y, s, n, color, anchor="lt", digit=False):
@@ -137,6 +159,7 @@ def card(lines):
     im = Image.new("RGB", L["copy"][2:], C["paper"])
     d = ImageDraw.Draw(im)
     for i, s in enumerate(lines):
+        check_glyphs(s)
         n = 46 if not i else 41
         require(font(n).getlength(s) <= im.width, f"点评过宽，请改写：{s}")
         txt(d, 0, [3, 83, 139][i], s, n, "muted" if i else "ink")
@@ -272,6 +295,7 @@ class Renderer:
         faces = {r["shot"]: r["face"] for r in findings}
         self.p = plan
         self.heading = plan["title"]
+        check_glyphs(self.heading)
         self.shots = plan["shots"]
         self.fps = plan["source"]["fps"]
         self.guide = detail()
@@ -552,7 +576,7 @@ class Renderer:
         im = Image.new("RGB", L["canvas"], C["paper"])
         d = ImageDraw.Draw(im)
         d.rounded_rectangle((52, 56, 59, 93), 3, fill=C["green"])
-        txt(d, 80, 54, self.heading, 40, "ink")
+        txt(d, 80, 54, self.heading, 42, "ink")
         num = min(self.total, L["columns_per_page"])
         j = max(0, active - state["page"])
         for k in range(num):
@@ -571,10 +595,10 @@ class Renderer:
             txt(d, 52, base + 27, "逐拍回看", 38, "green")
         else:
             index = f"{max(0,i)+1:02d}"
-            txt(d, 52, base + 26, index, 58, "green", digit=True)
+            txt(d, 52, base + 26, index, 60, "green", digit=True)
             txt(
                 d,
-                62 + font(58, True).getlength(index),
+                68 + font(60, True).getlength(index),
                 base + 40,
                 f"/ {self.total}",
                 28,

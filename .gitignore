@@ -16,3 +16,8 @@
 !/scripts/metrics/*.py
 !/tests/
 !/tests/*.py
+!/assets/RallyDisplaySC-Bold.otf
+!/assets/OFL.txt
+!/assets/FONT.md
+!/tools/
+!/tools/subset_font.py

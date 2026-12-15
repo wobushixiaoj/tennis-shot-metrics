@@ -1,6 +1,6 @@
 # 本地执行
 
-使用 Python 3.11 或 3.12，在技能根目录执行。先复用可用环境。需要新环境时，建在技能目录外的可写位置，确保原片与任务输出也在目录外。依赖含 FFmpeg 二进制查找器。缺中文字体时设 `TENNIS_FONT` 指向本机已获授权的简体中文字体，例如 Noto Sans CJK SC Bold。TTC 用 `TENNIS_FONT_INDEX` 指定字形索引，可选 `TENNIS_DIGITS` 设窄体数字字体。字体、模型和样本不从作者电脑读取。
+使用 Python 3.11 或 3.12，在技能根目录执行。先复用可用环境。需要新环境时，建在技能目录外的可写位置，确保原片与任务输出也在目录外。依赖含 FFmpeg 二进制查找器。默认使用[随包 Noto Sans CJK SC Bold 子集](../assets/FONT.md)，标题 42、判断 46、正文 41 px。doctor 报告实际字形和字重，layout.json 记录本次解析结果。缺生僻字时用 `TENNIS_FONT` 指向本机完整简体粗体，例如 Noto Sans CJK SC Bold。TTC 用 `TENNIS_FONT_INDEX` 指定字形索引，可选 `TENNIS_DIGITS` 设窄体数字字体。拍号和球深优先用本机 DIN Condensed Bold，没有时用随包字形。字体、模型和样本不从作者电脑读取。
 
 ```sh
 VENV="$HOME/.venvs/tennis-shot-metrics"

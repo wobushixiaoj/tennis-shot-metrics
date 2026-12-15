@@ -63,14 +63,17 @@ def probe(video=None, work_dir=None, independent=False):
         return "已标定样例可回算地面点，原片仍需另行标定"
 
     def glyphs():
-        from metrics.render import font, font_path
+        from metrics.render import check_glyphs, typography
 
-        face = font(32)
-        font(32, True)
-        unknown = bytes(face.getmask("\u0378"))
-        if any(bytes(face.getmask(c)) == unknown for c in "击球拍面深高"):
-            raise ValueError("中文缺字，使用 TENNIS_FONT 指定中文字体")
-        return font_path()
+        check_glyphs("击球拍面深高出仰角髋肩转≈°−–→")
+        data = typography()
+
+        def label(k):
+            face = data[k]
+            return f"{face['family']} {face['weight']} (#{face['index']})"
+
+        origin = "自定义" if data["custom"] else "随包"
+        return f"{origin} {label('chinese')}，拍号与球深 {label('numbers')}"
 
     def sample():
         import cv2
