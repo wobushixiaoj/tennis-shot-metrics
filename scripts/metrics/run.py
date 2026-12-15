@@ -109,7 +109,7 @@ def lineage(plan, prior):
                 shot=n,
                 events=origin(["events"]),
                 tracks=origin(["pose", "tracks"]),
-                metrics={k: metric(k) for k in NAMES},
+                metrics={} if s.get("coda") else {k: metric(k) for k in NAMES},
                 recalculated=recalc,
             )
         )

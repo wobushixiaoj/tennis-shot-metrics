@@ -34,6 +34,7 @@ if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
     from metrics.quality import describe, LABELS_BY_LEVEL
     from metrics.run import begin, verify_run, lineage, describe_run
     from metrics.playback import verify
+    from metrics.editorial import review
     from metrics.render import Renderer, read_frame, font
 
     cv2.setNumThreads(2)
@@ -106,7 +107,7 @@ def sheet(src, dst, frames, crop=None):
     board.save(dst, quality=94)
 
 
-def write_table(p, dst, origins=None):
+def write_table(p, dst, origins=None, findings=()):
     header = (
         ["拍次", "持拍手与拍型"]
         + [f"{label} ≈{unit}" for _, label, unit, _, _ in L["rows"]]
@@ -165,10 +166,25 @@ def write_table(p, dst, origins=None):
                     notes,
                 ]
             )
+    for finding in findings:
+        face = finding["face"]
+        offset = face["offset"]
+        if offset or face["status"] in ("相邻帧开合不同", "邻帧不全"):
+            which = (
+                f"触球中心{'后' if offset>0 else '前'}{abs(offset)}帧"
+                if offset
+                else "触球区间中心帧"
+            )
+            details.append(
+                f'- 第{finding["shot"]}拍　拍面 F{face["sample"]}，{which}。{face["status"]}，不能据此反推触球瞬间或出球原因。'
+            )
     if origins:
         details.extend(["## 取证记录", describe_run(origins)])
         for r in origins["shots"]:
-            parts = "、".join(LABELS[k] + v for k, v in r["metrics"].items())
+            parts = (
+                "、".join(LABELS[k] + v for k, v in r["metrics"].items())
+                or "收尾不计入"
+            )
             details.append(
                 f'- 第{r["shot"]}拍　事件{r["events"]}，轨迹{r["tracks"]}，{parts}'
             )
@@ -355,6 +371,53 @@ def recover(src, p, dst):
     print("补证图已保存，请实看后补测或记录 recheck，再继续 deliver。", dst, flush=True)
 
 
+def review_sheets(path, r, findings, out, *, encoded):
+    """One phone-width sequence per shot. Use decoded MP4 frames for the final pass."""
+    if not findings:
+        return
+    cap = cv2.VideoCapture(str(path))
+    try:
+        n = r.p["source"]["frames"]
+        step = r.fps * L["speed"] / L["fps"]
+        for row in findings:
+            i = row["shot"] - 1
+            s = r.shots[i]
+            lo, hi = row["focus"]["window"]
+            # A near-contact window can map to the same encoded frame as contact.
+            # Include a genuine transition frame rather than two identical panels.
+            first = (
+                lo
+                if abs(lo - contact(s)) > step
+                else max(s["events"]["preparation"]["frame"], contact(s) - 2 * r.fade)
+            )
+            frames = [first, row["lead"] + r.fade, contact(s), row["full"] + r.fade]
+            if row["lead"] == row["full"]:
+                frames[1] = min(row["lead"], hi)
+            if i + 1 < len(r.shots):
+                frames.append(r.shots[i + 1]["events"]["preparation"]["frame"])
+            else:
+                frames.append(n - 1)
+            board = Image.new("RGB", (330 * len(frames), 470), "#132b2a")
+            draw = ImageDraw.Draw(board)
+            for k, f in enumerate(sorted(max(0, min(n - 1, v)) for v in frames)):
+                if encoded:
+                    frame = round(f / step)
+                    im = Image.fromarray(
+                        cv2.cvtColor(read_frame(cap, frame), cv2.COLOR_BGR2RGB)
+                    )
+                    label = f"{frame/L['fps']:.2f}s"
+                else:
+                    im = r.frame(read_frame(cap, f), f)
+                    label = f"F{f}"
+                board.paste(
+                    im.resize((330, 440), Image.Resampling.LANCZOS), (330 * k, 30)
+                )
+                draw.text((330 * k + 5, 2), label, fill="white", font=font(20))
+            board.save(out / f"review-{i+1:02}.jpg", quality=95)
+    finally:
+        cap.release()
+
+
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -459,7 +522,19 @@ def run():
             folder = Path(tempfile.mkdtemp(prefix="recheck-", dir=a.output.parent))
             recover(src, p, folder / "evidence")
         check_delivery(p, report)
-    r = Renderer(src, p)
+    findings = review(p) if p.get("run") else []
+    for row in findings:
+        print(
+            f'第{row["shot"]}拍 {row["focus"]["target"]} F{row["lead"]} 首句 → F{row["full"]} 全文，留读约 {row["read_seconds"]} 秒。{row["face"]["status"]}'
+        )
+        if (
+            row["lead"] - contact(p["shots"][row["shot"] - 1])
+            > meta["fps"] * L["transition_seconds"]
+        ):
+            print("首句晚于触球，请考虑先给观众看已发生的动作，结果出现再补全。")
+        if row["read_seconds"] < 1.0:
+            print("留读偏短，请简化末句、调整出现时机或仅将辅助信息留在表里。")
+    r = Renderer(src, p, findings)
     if quality["level"] == "diagnostic":
         r.heading = "诊断片 · 证据有限"
     elif a.action == "render" and quality["level"] == "pending":
@@ -488,7 +563,9 @@ def run():
                 (a.plan.parent / "baseline.json").read_bytes()
             )
     write(out / "origins.json", origins)
-    write_table(p, out / "shots.md", origins)
+    write_table(p, out / "shots.md", origins, findings)
+    if findings:
+        write(out / "review.json", findings)
     if a.action in ("preview", "deliver"):
         cap = cv2.VideoCapture(str(src))
         try:
@@ -514,6 +591,7 @@ def run():
         finally:
             cap.release()
         if a.action == "preview":
+            review_sheets(src, r, findings, out, encoded=False)
             print("预览已生成，尚无成片。检查并补证后继续 deliver。")
     if a.action in ("render", "deliver"):
         result = movie(src, r, out / "review.mp4")
@@ -541,6 +619,7 @@ def run():
             )
             player = PLAYER.replace("</style>", f"</style><div>{status}</div>")
         (out / "index.html").write_text(player, encoding="utf8")
+        review_sheets(out / "review.mp4", r, findings, out, encoded=True)
         if a.action == "deliver":
             print("即将实播", out / "index.html", flush=True)
             verify(out)

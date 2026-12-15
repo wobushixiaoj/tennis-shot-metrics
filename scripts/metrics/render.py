@@ -18,6 +18,7 @@ from .plan import (
     ready,
     landed,
 )
+from .editorial import focus_points, JOINTS, lead_at, sampled_frame
 from .face_dial import face_tip
 from .motion_ribbon import motion_ribbon, JADE, COPPER
 from .evidence_ink import impact, light_trail, ring, stroke, GOLD, MINT
@@ -142,7 +143,7 @@ def card(lines):
     return im
 
 
-def detail(photo=None, angle=None, *, coda=False):
+def detail(photo=None, angle=None, *, coda=False, offset=0, unstable=False):
     w, h = L["detail"][2:]
     im = Image.new("RGB", (w, h + 64), C["paper"])
     d = ImageDraw.Draw(im)
@@ -169,7 +170,12 @@ def detail(photo=None, angle=None, *, coda=False):
         d.rectangle((photo.width, 64, w - 1, h + 63), fill=C["deep"])
         txt(d, (w + photo.width) // 2, 150, "不计入", 29, "bone", "mt")
         return im
-    txt(d, 0, 12, "近帧拍面", 32, "muted")
+    title = "近帧拍面"
+    if offset:
+        title = f"触球{'后' if offset>0 else '前'}{abs(offset)}帧"
+    elif unstable:
+        title = "仅此帧"
+    txt(d, 0, 12, title, 32, "muted")
     label = "近直" if angle == "near" else ""
     if type(angle) in (int, float):
         name = "近直" if abs(angle) <= 2 else "盖" if angle < 0 else "开"
@@ -198,6 +204,8 @@ def axis(shots, start, active, values):
     w, h = L["table"][2:]
     left = 171
     step = (w - left - 7) / max(len(values), 4)
+    wide = len(values) <= 7 and any(s.get("focus") for s in shots)
+    half = round(min(step * 0.41, 58)) if wide else 31
     im = Image.new("RGB", (w, h), C["deep"])
     d = ImageDraw.Draw(im)
     txt(d, 17, 14, "逐拍估值", 28, "sub")
@@ -210,7 +218,7 @@ def axis(shots, start, active, values):
         x = round(left + (j + 0.5) * step)
         i = start + j
         if i == active:
-            d.rounded_rectangle((x - 31, 7, x + 31, 282), radius=7, fill="#2a4640")
+            d.rounded_rectangle((x - half, 7, x + half, 282), radius=7, fill="#2a4640")
             d.rounded_rectangle((x - 17, 7, x + 17, 10), 2, fill=C["jade"])
         txt(
             d,
@@ -225,7 +233,7 @@ def axis(shots, start, active, values):
             if not value:
                 continue
             digit = key == "depth" and value != "未测"
-            ft = font(33 if digit else 32, digit)
+            ft = font((39 if digit else 37) if wide else (33 if digit else 32), digit)
             width = ft.getlength(value)
             if width <= step - 3:
                 d.text((x, y - 2), value, font=ft, anchor="mt", fill=C[col])
@@ -260,7 +268,8 @@ def arm_edges(shot):
 
 
 class Renderer:
-    def __init__(self, path, plan):
+    def __init__(self, path, plan, findings=()):
+        faces = {r["shot"]: r["face"] for r in findings}
         self.p = plan
         self.heading = plan["title"]
         self.shots = plan["shots"]
@@ -268,6 +277,8 @@ class Renderer:
         self.guide = detail()
         self.intro = card(L["opening"])
         self.cards = []
+        self.leads = []
+        self.cues = []
         self.photos = []
         self.plain = []
         self.tracks = []
@@ -287,16 +298,26 @@ class Renderer:
         )
         cap = cv2.VideoCapture(str(path))
         try:
-            for s in self.shots:
+            for number, s in enumerate(self.shots, 1):
+                self.leads.append(card(s["note"]["lines"][:1]))
+                self.cues.append(
+                    {f: np.array(row) for f, row in focus_points(s).items()}
+                )
+                metadata = faces.get(number, {})
+                opts = dict(
+                    coda=s.get("coda", False),
+                    offset=metadata.get("offset", 0),
+                    unstable=metadata.get("status") == "相邻帧开合不同",
+                )
                 self.skeleton.append({f: pose for f, pose in s.get("pose", [])})
                 self.cards.append(card(s["note"]["lines"]))
                 photo = photo_crop(read_frame(cap, s["photo"]["frame"]), s["photo"])
-                self.plain.append(detail(photo, coda=s.get("coda", False)))
+                self.plain.append(detail(photo, **opts))
                 self.photos.append(
                     detail(
                         photo,
                         s["metrics"]["face"].get("value"),
-                        coda=s.get("coda", False),
+                        **opts,
                     )
                 )
                 self.tracks.append(
@@ -402,7 +423,10 @@ class Renderer:
     def body(self, pic, i, f, project):
         tr = self.tracks[i]
         age = (f - contact(self.shots[i])) / self.fps
-        if age > 0.24:
+        cue = self.shots[i].get("focus", {})
+        target = cue.get("target")
+        active = target in JOINTS and cue["window"][0] <= f <= cue["window"][1]
+        if age > 0.24 and not active:
             return
         samples = self.skeleton[i]
         step = self.shots[i].get("body_stride", 1)
@@ -440,8 +464,15 @@ class Renderer:
                         1,
                     )
             cv2.addWeighted(overlay, 0.5, pic, 0.5, 0, dst=pic)
+        if active and f >= lead_at(self.shots[i]):
+            self.highlight(pic, i, f, project, target, step)
         wrist = None
         for name, color in (("leg", JADE), ("arm", COPPER), ("other_arm", COPPER)):
+            if target in JOINTS and (
+                (name == "leg" and target.endswith("_foot"))
+                or (name != "leg" and target.endswith("_arm"))
+            ):
+                continue
             pts = tr.get(name, {})
             step = self.shots[i].get("body_stride", 1)
             last = next((k for k in range(f, f - step, -1) if k in pts), None)
@@ -465,9 +496,10 @@ class Renderer:
                 seq[::-1],
                 np.ones((len(seq), 2), bool),
                 color,
-                (0.57 if overlap else 0.93) * max(0, min(1, 1 - age / 0.18)),
+                (0.28 if target in JOINTS else 0.57 if overlap else 0.93)
+                * max(0, min(1, 1 - age / 0.18)),
                 foot=name == "leg",
-                bracket=not overlap,
+                bracket=not overlap and target not in JOINTS,
             )
         rack = tr.get("racket", {})
         if rack and age >= -0.25:
@@ -480,6 +512,37 @@ class Renderer:
                 project,
                 MINT,
                 width=4,
+            )
+
+    def highlight(self, pic, i, f, project, target, step):
+        points = self.cues[i]
+        f = sampled_frame(points, f, step)
+        if f is None:
+            return
+        seq = []
+        for k in range(f, f - step * L["motion_samples"], -step):
+            if k not in points:
+                break
+            seq.append(project(points[k].reshape(2, 2)))
+        foot = target.endswith("_foot")
+        color = JADE if foot or target == "hips" else COPPER
+        if target in ("shoulders", "hips"):
+            a, b = seq[0]
+            stroke(pic, a, b, color[1], 5, 2)
+            for point in (a, b):
+                ring(pic, point, (9, 9), color[2], 3, [(20, 150), (200, 330)], 1)
+        else:
+            motion_ribbon(
+                pic, seq[::-1], np.ones((len(seq), 2), bool), color, 1.0, foot=foot
+            )
+            ring(
+                pic,
+                seq[0][1],
+                (21, 21),
+                color[1],
+                3,
+                [(12, 114), (136, 236), (256, 348)],
+                1,
             )
 
     def frame(self, raw, f):
@@ -517,9 +580,11 @@ class Renderer:
                 28,
                 "muted",
             )
+        if state["history"]:
+            txt(d, 232, base + 40, "上拍回看", 30, "green")
         xy = tuple(L["copy"][:2])
         dest = (L["detail"][0], L["detail"][1] - 64)
-        if i < 1:
+        if i < 0 or (i == 0 and not self.shots[0].get("focus")):
             im.paste(self.guide, dest)
             im.paste(self.intro, xy)
         if i >= 0:
@@ -531,10 +596,44 @@ class Renderer:
                 else self.plain[i]
             )
             at = max(contact(s), s["photo"]["frame"], s.get("take", 0))
-            paste_fade(im, photo, dest, (f - at + 1) / self.fade)
+            if s.get("focus"):
+                if i == 0 and f < at + self.fade:
+                    im.paste(self.guide, dest)
+                elif i > 0 and f < at:
+                    # Keep one visibly historical photo until current contact. Never flash the intro.
+                    previous = self.plain[i - 1].copy()
+                    caption = ImageDraw.Draw(previous)
+                    caption.rectangle((0, 0, previous.width, 63), fill=C["paper"])
+                    txt(caption, 0, 12, "上拍实帧", 32, "muted")
+                    paste_fade(im, previous, dest, 0.76)
+                if state["lead"] and lead_at(s) < s["note"]["from"]:
+                    paste_fade(im, self.leads[i], xy, (f - lead_at(s) + 1) / self.fade)
+            paste_fade(
+                im,
+                photo,
+                dest,
+                (
+                    1
+                    if i > 0 and s.get("focus") and f >= at
+                    else (f - at + 1) / self.fade
+                ),
+            )
             if state["copy"]:
                 paste_fade(
                     im, self.cards[i], xy, (f - s["note"]["from"] + 1) / self.fade
+                )
+        if state["history"]:
+            # De-emphasise the finished shot without removing its result mid-read.
+            for corner, size in (
+                (xy, L["copy"][2:]),
+                (dest, [L["detail"][2], L["detail"][3] + 64]),
+            ):
+                x, y = corner
+                w, h = size
+                area = im.crop((x, y, x + w, y + h))
+                im.paste(
+                    Image.blend(area, Image.new("RGB", (w, h), C["paper"]), 0.20),
+                    corner,
                 )
         im.paste(self.table(state["page"], active, state["values"]), L["table"][:2])
         if state["points"]:

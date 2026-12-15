@@ -38,6 +38,13 @@ class EvidenceSource(unittest.TestCase):
                     layout_reference(True), ROOT / "assets/layout-reference.png"
                 )
 
+    def test_coda_has_no_false_missing_cells(self):
+        p = sample(2)
+        p["shots"][1]["coda"] = True
+        rows = lineage(p, None)["shots"]
+        self.assertEqual(len(rows[0]["metrics"]), 5)
+        self.assertFalse(rows[1]["metrics"])
+
     def test_daily_reuse_reports_identical_data_and_resets_copy(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d) / "snap.json"

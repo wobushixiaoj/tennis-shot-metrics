@@ -158,14 +158,34 @@ def landed(s):
 
 
 def frame_state(shots, f):
-    # The photo and the finding change ownership together. No old copy beside a new shot.
+    # New plans can reveal a supported movement before the contact photo.
     current = (
         bisect_right(
-            [max(contact(s), s["photo"]["frame"], s.get("take", 0)) for s in shots], f
+            [
+                (
+                    min(contact(s), s["note"].get("lead_from", s["note"]["from"]))
+                    if s.get("focus")
+                    else max(contact(s), s["photo"]["frame"], s.get("take", 0))
+                )
+                for s in shots
+            ],
+            f,
         )
         - 1
     )
+    history = (
+        current >= 0
+        and current + 1 < len(shots)
+        and bool(shots[current].get("focus"))
+        and f
+        >= max(
+            shots[current]["note"]["from"],
+            shots[current + 1]["events"]["preparation"]["frame"],
+        )
+    )
     active = bisect_right([contact(s) for s in shots], f) - 1
+    if current >= 0 and shots[current].get("focus"):
+        active = current
     per = LAYOUT["columns_per_page"]
     # The ending retains its own photo and copy, without five unscored cells
     # or a new blank page when it follows a full table.
@@ -183,6 +203,10 @@ def frame_state(shots, f):
 
     return {
         "current": current,
+        "history": history,
+        "lead": current >= 0
+        and shots[current]["note"].get("lead_from", shots[current]["note"]["from"])
+        <= f,
         "active": active,
         "page": lo,
         "copy": current >= 0 and shots[current]["note"]["from"] <= f,
@@ -399,6 +423,7 @@ def validate(p, identity):
             and max(t, take, photo["frame"]) <= note["from"] < end,
             "点评显示时刻不合法",
         )
+        need(isinstance(note.get("uses"), list), "note.uses 应列出引用的读数")
         for field in note["uses"]:
             need(
                 field in NAMES
