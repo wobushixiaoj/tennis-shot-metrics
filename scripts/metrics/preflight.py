@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 
-def probe(video=None, work_dir=None):
+def probe(video=None, work_dir=None, independent=False):
     results = []
 
     def test(key, need, action):
@@ -142,7 +142,7 @@ def probe(video=None, work_dir=None):
     def reference():
         from shot import layout_reference
 
-        path = layout_reference()
+        path = layout_reference(independent)
         if path is None:
             raise ValueError("无可用样图，按母版执行并说明")
         return path
@@ -190,7 +190,7 @@ def probe(video=None, work_dir=None):
 
 
 def run_doctor(args):
-    result = probe(args.video, args.work_dir)
+    result = probe(args.video, args.work_dir, args.independent)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:

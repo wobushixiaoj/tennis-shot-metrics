@@ -32,17 +32,18 @@ if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
         LABELS,
     )
     from metrics.quality import describe, LABELS_BY_LEVEL
+    from metrics.run import begin, verify_run, lineage, describe_run
     from metrics.playback import verify
     from metrics.render import Renderer, read_frame, font
 
     cv2.setNumThreads(2)
 
 
-def layout_reference():
+def layout_reference(independent=False):
     """Select a viewing aid for the agent. No example is used by the compositor."""
     local = Path.home() / ".local/share/tennis-shot-metrics/layout-reference.png"
     packaged = ROOT / "assets/layout-reference.png"
-    for candidate in (local, packaged):
+    for candidate in ((packaged,) if independent else (local, packaged)):
         try:
             with Image.open(candidate) as image:
                 if image.format == "PNG" and image.size == tuple(L["canvas"]):
@@ -105,7 +106,7 @@ def sheet(src, dst, frames, crop=None):
     board.save(dst, quality=94)
 
 
-def write_table(p, dst):
+def write_table(p, dst, origins=None):
     header = (
         ["拍次", "持拍手与拍型"]
         + [f"{label} ≈{unit}" for _, label, unit, _, _ in L["rows"]]
@@ -163,6 +164,13 @@ def write_table(p, dst):
                     LABELS_BY_LEVEL[quality["level"]],
                     notes,
                 ]
+            )
+    if origins:
+        details.extend(["## 取证记录", describe_run(origins)])
+        for r in origins["shots"]:
+            parts = "、".join(LABELS[k] + v for k, v in r["metrics"].items())
+            details.append(
+                f'- 第{r["shot"]}拍　事件{r["events"]}，轨迹{r["tracks"]}，{parts}'
             )
     table = "\n".join("|" + "|".join(r) + "|" for r in rows)
     dst.write_text(
@@ -356,6 +364,7 @@ def run():
     doctor.add_argument("video", nargs="?", type=Path)
     doctor.add_argument("--work-dir", type=Path)
     doctor.add_argument("--json", action="store_true")
+    doctor.add_argument("--independent", action="store_true", help="只用包内参考图")
     sub.add_parser("verify").add_argument("output", type=Path)
     for key in ("inspect", "sheet", "check", "recover", "preview", "render", "deliver"):
         arg = sub.add_parser(key)
@@ -366,6 +375,17 @@ def run():
             arg.add_argument("output", type=Path)
         if key == "inspect":
             arg.add_argument("--shots", type=int, default=1)
+            mode = arg.add_mutually_exclusive_group()
+            mode.add_argument(
+                "--independent", action="store_true", help="独立测试，不加载历史证据"
+            )
+            mode.add_argument(
+                "--reuse", type=Path, help="日常制作，加载同源证据并重审点评"
+            )
+        elif key != "sheet":
+            arg.add_argument(
+                "--independent", action="store_true", help="确认本次计划属于独立测试"
+            )
         if key == "sheet":
             arg.add_argument("--crop", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
             arg.add_argument("--frames", type=int, nargs="+", required=True)
@@ -390,7 +410,6 @@ def run():
         return
     if a.action == "inspect":
         require(a.shots >= 1, "请提供正拍数")
-        a.output.mkdir(parents=True, exist_ok=False)
         width = min(meta["width"], int(meta["height"] * L["main"][2] / L["main"][3]))
         y = (meta["height"] - round(width * L["main"][3] / L["main"][2])) // 2
         plan = {
@@ -400,7 +419,7 @@ def run():
             "camera": [[0, (meta["width"] - width) // 2, y, width]],
             "shots": [blank() for _ in range(a.shots)],
         }
-        write(a.output / "plan.json", plan)
+        begin(plan, a.output, independent=a.independent, reuse=a.reuse)
         sheet(
             src,
             a.output / "source.jpg",
@@ -410,6 +429,7 @@ def run():
         print("已取证据总览。Agent 填写计划，补查后用 deliver 交付视频和表格。")
         return
     p = read(a.plan)
+    prior = verify_run(p, a.plan, a.independent)
     if a.action == "recover":
         require(p.get("source") == meta, "补证原片不匹配")
         require(
@@ -424,6 +444,8 @@ def run():
         recover(src, p, a.output)
         return
     total = validate(p, meta)
+    origins = lineage(p, prior)
+    print(describe_run(origins))
     report = coverage(p)
     quality = report["quality"]
     print(summary(report))
@@ -459,7 +481,14 @@ def run():
     write(out / "evidence.json", p)
     write(out / "layout.json", L)
     write(out / "coverage.json", report)
-    write_table(p, out / "shots.md")
+    if "run" in p:
+        write(out / "run.json", p["run"])
+        if prior:
+            (out / "baseline.json").write_bytes(
+                (a.plan.parent / "baseline.json").read_bytes()
+            )
+    write(out / "origins.json", origins)
+    write_table(p, out / "shots.md", origins)
     if a.action in ("preview", "deliver"):
         cap = cv2.VideoCapture(str(src))
         try:
@@ -494,6 +523,7 @@ def run():
                 "plan": digest(out / "evidence.json"),
                 "layout": digest(out / "layout.json"),
                 "events": total,
+                "origins": origins,
                 "coverage": report,
             }
         )
