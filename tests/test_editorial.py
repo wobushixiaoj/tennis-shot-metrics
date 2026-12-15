@@ -8,6 +8,7 @@ from metrics.editorial import check_focus, face_review, focus_points, review
 from metrics.render import Renderer, axis
 from metrics.plan import validate, frame_state
 from measure import Camera
+from shot import note_text
 
 
 def packet(n=1):
@@ -30,6 +31,14 @@ def packet(n=1):
 
 
 class Editorial(unittest.TestCase):
+    def test_headline_and_wrapped_sentence_are_readable_without_layout(self):
+        self.assertEqual(
+            note_text(["拍头向上走", "球离拍后，", "飞过网带。"]),
+            "拍头向上走。球离拍后，飞过网带。",
+        )
+        self.assertEqual(note_text(["先落脚。", "随后前挥。"]), "先落脚。 随后前挥。")
+        self.assertEqual(note_text(["触球"]), "触球")
+
     def test_old_result_and_new_lead_never_share_copy(self):
         p = packet(2)
         validate(p, p["source"])

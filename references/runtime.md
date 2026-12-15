@@ -47,7 +47,7 @@ python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 - `stroke` 逐拍填写。例如 `{"kind":"backhand","hand":"right","grip":"two_handed","style":"drive","basis":"前挥至触球附近两手仍握柄，拍从本人左侧向前。补入本拍帧号"}`。根据[取证方法](shot-evidence.md)用本拍证据替换示例。旧计划全部缺少该字段时保留原渲染方式，逐拍表注明未记录。
   - `kind` 选 `forehand`、`backhand`。确认是落地球但分不清正反手用 `groundstroke`。本人发球、截击、高压分别记 `serve`、`volley`、`overhead`，先在脚本中单列这些拍次。含此类动作的整段计划无法通过四事件复盘检查。
   - `hand` 为球员惯用持拍手 `left` 或 `right`，`grip` 为击球时 `one_handed` 或 `two_handed`，`style` 为 `drive` 或 `slice`。三项可独立填 `unknown`，在 `basis` 中写清帧号、可见依据或不确定原因。仅落地看不清时仍须补查事件。
-- `events` 四个键为 opponent_contact、preparation、bounce、player_contact，每个值含 `frame`、`interval: [最早帧,最晚帧]`、`basis`。写清看到了什么，允许附本地证据路径。缺证据先补查。每拍文字事实放入 `observation`。
+- `events` 四个键为 opponent_contact、preparation、bounce、player_contact，每个值含 `frame`、`interval: [最早帧,最晚帧]`、`basis`。写清看到了什么，允许附本地证据路径。缺证据先补查。每拍文字事实放入 `observation`。按[准备与引拍的区别](shot-evidence.md#四事件和五项读数分开核对)选择 preparation，标明最早针对本次来球的可见变化和后续依据，另记引拍的开始区间。
 - `photo` 记录触球区间内的 `frame`、特写裁框的 `center: [x,y]` 和 `width`。同时容纳球和拍框。可辨框沿时附 `rim: [[上端x,y],[下端x,y],水平宽度]`。右侧角度图由独立的拍面数据驱动。
 - `crossing` 用 `frame,ball,tape,basis` 绑定过网原帧、球心和同处网带顶的位置。回球首跳 `landing` 用 `frame,ball,from,court,basis`，其中 `from` 为确认后揭示帧，`court` 为横向距中线和纵向距网的米数。像素点均为 [x,y]。不能确认时使用 null，未标定位置可省 court。
 - `metrics` 中 height、face、launch、clearance、depth 各自填 `{"value": 数值, "from": 能展示的首帧, "basis": "来源帧、参照和取值方法"}` 或 `{"missing": "补查后仍缺的依据"}`。单位依母版。数值拍面必须用 `sample_frame` 绑定同一拍的 `photo.frame`。近直无法分正负可用字符串 `near`。球深可用两端递增的米数数组。首跳与球深同帧揭示。读数来自估计，按[取证方法](shot-evidence.md)核对。

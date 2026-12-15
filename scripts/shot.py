@@ -107,6 +107,17 @@ def sheet(src, dst, frames, crop=None):
     board.save(dst, quality=94)
 
 
+def note_text(lines):
+    # A headline may have no terminal punctuation on screen. Keep it distinct in plain text.
+    title, *body = lines
+    sep = (
+        " "
+        if title.endswith(("。", "？", "！", "，", "、", "…", "?", "!", ".", ","))
+        else "。"
+    )
+    return title + (sep + "".join(body) if body else "")
+
+
 def write_table(p, dst, origins=None, findings=()):
     header = (
         ["拍次", "持拍手与拍型"]
@@ -142,7 +153,7 @@ def write_table(p, dst, origins=None, findings=()):
                 str(contact(s)),
                 str((s.get("crossing") or {}).get("frame", "")),
                 str((s.get("landing") or {}).get("frame", "")),
-                "".join(s["note"]["lines"]).replace("|", "/"),
+                note_text(s["note"]["lines"]).replace("|", "/"),
             ]
             rows.append(row)
             notes = " / ".join(
