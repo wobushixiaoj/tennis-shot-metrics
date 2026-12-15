@@ -1,0 +1,145 @@
+"""Local runtime probes. A successful probe says nothing about visual judgement."""
+
+import importlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def probe(video=None, work_dir=None):
+    results = []
+
+    def test(key, need, action):
+        try:
+            detail = str(action())
+            status = "ok"
+        except Exception as exc:
+            detail, status = str(exc) or type(exc).__name__, "error"
+        results.append(dict(name=key, need=need, status=status, detail=detail))
+        return status == "ok"
+
+    def writable():
+        with tempfile.TemporaryDirectory(dir=parent) as folder:
+            f = Path(folder) / "读写"
+            f.write_bytes(b"test")
+            if f.read_bytes() != b"test":
+                raise OSError("任务目录读写失败")
+        return f"{parent}，可用 {shutil.disk_usage(parent).free / 2**30:.2f} GiB"
+
+    def dependencies():
+        packages = ("numpy", "PIL.Image", "cv2", "imageio_ffmpeg")
+        failures = []
+        for name in packages:
+            try:
+                importlib.import_module(name)
+            except (ImportError, OSError) as exc:
+                failures.append(str(exc))
+        if failures:
+            raise RuntimeError("执行 python -m pip install -r requirements.txt。"
+                               + " / ".join(failures))
+        return "NumPy、Pillow、OpenCV、imageio-ffmpeg 可加载"
+
+    def glyphs():
+        from metrics.render import font, font_path
+
+        face = font(32)
+        font(32, True)
+        unknown = bytes(face.getmask("\u0378"))
+        if any(bytes(face.getmask(c)) == unknown for c in "击球拍面深高"):
+            raise ValueError("中文缺字，使用 TENNIS_FONT 指定中文字体")
+        return font_path()
+
+    def sample():
+        import cv2
+        from metrics.render import read_frame
+
+        cap = cv2.VideoCapture(str(video.resolve()))
+        try:
+            n, fps = int(cap.get(7)), cap.get(5)
+            if not cap.isOpened() or n <= 0 or fps <= 0:
+                raise ValueError("原片不可读或时钟无效")
+            for i in sorted({0, n // 2, n - 1}):
+                h, w = read_frame(cap, i).shape[:2]
+            return f"{w}×{h}，{fps:.3f} fps，{n} 帧，首中尾可解码"
+        finally:
+            cap.release()
+
+    def encode():
+        from imageio_ffmpeg import get_ffmpeg_exe
+
+        proc = subprocess.run(
+            [get_ffmpeg_exe(), "-nostdin", "-v", "error", "-f", "lavfi",
+             "-i", "testsrc2=size=160x90:rate=30", "-f", "lavfi", "-i",
+             "anullsrc=r=44100:cl=stereo", "-t", "0.8", "-c:v", "libx264",
+             "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart",
+             str(directory / "review.mp4")],
+            capture_output=True, timeout=20,
+        )
+        if proc.returncode:
+            raise RuntimeError(proc.stderr.decode(errors="replace")[-500:])
+        return "已试编 H.264 yuv420p 与 AAC"
+
+    def play():
+        from playwright.sync_api import sync_playwright
+        from metrics.playback import exercise, launch
+        from shot import PLAYER
+
+        (directory / "index.html").write_text(PLAYER, encoding="utf8")
+        with sync_playwright() as pw:
+            browser = launch(pw.chromium)
+            try:
+                info = exercise(browser, directory, dict(frames=24, fps=30, source_audio=True))
+            finally:
+                browser.close()
+        return f"{info['browser']}，本地测试片实播 {info['frames']} 帧，含音轨"
+
+    def reference():
+        from shot import layout_reference
+        path = layout_reference()
+        if path is None:
+            raise ValueError("无可用样图，按母版执行并说明")
+        return path
+
+    parent = Path(work_dir or tempfile.gettempdir()).resolve()
+    test("Python", "建议", lambda: sys.version.split()[0] + "，已支持 3.11 / 3.12")
+    storage = test("任务父目录", "必须", writable)
+    if test("依赖", "必须", dependencies):
+        test("中文字体", "必须", glyphs)
+        test("排版参考", "建议", reference)
+        if video is not None:
+            test("原片", "必须", sample)
+        if storage:
+            with tempfile.TemporaryDirectory(dir=parent) as folder:
+                directory = Path(folder)
+                if test("FFmpeg", "必须", encode):
+                    test("播放器", "实播必须", play)
+    ready = not any(r["status"] != "ok" and r["need"] != "建议" for r in results)
+    return dict(
+        runtime_ready=ready, checks=results,
+        agent_checks=[
+            "打开原片连续帧及局部裁图，分清主体、拍框和同一颗球。无法看图时不可作动作判断。",
+            "逐拍检查四事件和场地参照。球过网、远端首跳与身体遮挡由原帧确认。",
+        ],
+        tools=[
+            "内置取帧、局部放大、已标定观测的几何计算、渲染和播放器验收。",
+            "相机标定、人体姿态与目标球识别需 Agent 取证或调用可用的本地工具。没有预装模型也可逐帧核对。",
+        ],
+    )
+
+
+def run_doctor(args):
+    result = probe(args.video, args.work_dir)
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        for item in result["checks"]:
+            mark = "通过" if item["status"] == "ok" else "待处理"
+            print(f"[{item['need']}·{mark}] {item['name']} {item['detail']}")
+        print(*result["tools"], sep="\n")
+        for item in result["agent_checks"]:
+            print("[Agent 待核对]", item)
+    if not result["runtime_ready"]:
+        raise SystemExit(1)

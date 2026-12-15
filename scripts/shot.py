@@ -2,35 +2,39 @@
 
 import argparse, csv, math, subprocess, sys, re, tempfile
 from pathlib import Path
-import cv2
-import numpy as np
-from PIL import Image, ImageDraw
-from imageio_ffmpeg import get_ffmpeg_exe
-from metrics.plan import (
-    LAYOUT as L,
-    ROOT,
-    blank,
-    contact,
-    stroke_label,
-    read,
-    write,
-    digest,
-    require,
-    validate,
-    values,
-)
-from metrics.coverage import (
-    coverage,
-    summary,
-    windows,
-    check_delivery,
-    outstanding,
-    LABELS,
-)
-from metrics.playback import verify
-from metrics.render import Renderer, read_frame, font, font_path
+from metrics.preflight import run_doctor
 
-cv2.setNumThreads(2)
+# Keep doctor usable in a fresh environment before native dependencies load.
+if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageDraw
+    from imageio_ffmpeg import get_ffmpeg_exe
+    from metrics.plan import (
+        LAYOUT as L,
+        ROOT,
+        blank,
+        contact,
+        stroke_label,
+        read,
+        write,
+        digest,
+        require,
+        validate,
+        values,
+    )
+    from metrics.coverage import (
+        coverage,
+        summary,
+        windows,
+        check_delivery,
+        outstanding,
+        LABELS,
+    )
+    from metrics.playback import verify
+    from metrics.render import Renderer, read_frame, font
+
+    cv2.setNumThreads(2)
 
 
 def layout_reference():
@@ -328,7 +332,10 @@ def recover(src, p, dst):
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    sub.add_parser("doctor")
+    doctor = sub.add_parser("doctor", help="检查本地交付环境，可选原片和已存在的任务父目录")
+    doctor.add_argument("video", nargs="?", type=Path)
+    doctor.add_argument("--work-dir", type=Path)
+    doctor.add_argument("--json", action="store_true")
     sub.add_parser("verify").add_argument("output", type=Path)
     for key in ("inspect", "sheet", "check", "recover", "preview", "render", "deliver"):
         arg = sub.add_parser(key)
@@ -349,24 +356,7 @@ def run():
         verify(a.output.resolve())
         return
     if a.action == "doctor":
-        print("排版参考", layout_reference() or "缺少可用截图，按母版执行并说明限制")
-        print("中文字体", font_path())
-        font(32)
-        font(32, True)
-        subprocess.run(
-            [get_ffmpeg_exe(), "-version"], check=True, stdout=subprocess.DEVNULL
-        )
-        print("FFmpeg 与字体可用")
-        try:
-            from playwright.sync_api import sync_playwright
-            from metrics.playback import launch
-
-            with sync_playwright() as pw:
-                browser = launch(pw.chromium)
-                print("可实播", browser.version)
-                browser.close()
-        except Exception as exc:
-            print("请在出片前准备播放环境。", exc)
+        run_doctor(a)
         return
     src = a.video.resolve()
     meta = identify(src)

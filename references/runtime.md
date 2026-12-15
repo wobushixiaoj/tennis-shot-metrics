@@ -7,14 +7,18 @@ VENV="$HOME/.venvs/tennis-shot-metrics"
 python3 -m venv "$VENV"
 . "$VENV/bin/activate"
 python -m pip install -r requirements.txt
-python scripts/shot.py doctor
+python scripts/shot.py doctor "$VIDEO" --work-dir "$(dirname "$RUN")"
 python scripts/shot.py inspect "$VIDEO" "$RUN"
 python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 ```
 
-`VIDEO` 为绝对视频路径，`RUN` 为尚未使用的本地目录。Windows 使用虚拟环境中的 python.exe。示例帧号只说明语法。加 `--crop X Y W H` 可查看局部。inspect 保存原片摘要、24 格以内的总览和空白计划，不产生动作结论。已知拍数可用 `--shots N`，也可在识别后按拍数复制空白对象。以连续原片核实总览可能漏掉的挥拍。按原片恒定帧率、零起点帧号处理，变帧率或音视频起点不一致须先在独立代理片上核实映射与原声同步。
+`VIDEO` 为绝对视频路径，`RUN` 为尚未使用的本地目录，父目录须存在且可写。Windows 使用虚拟环境中的 python.exe。示例帧号只说明语法。加 `--crop X Y W H` 可查看局部。inspect 保存原片摘要、24 格以内的总览和空白计划，不产生动作结论。已知拍数可用 `--shots N`，也可在识别后按拍数复制空白对象。以连续原片核实总览可能漏掉的挥拍。按原片恒定帧率、零起点帧号处理，变帧率或音视频起点不一致须先在独立代理片上核实映射与原声同步。
 
-`doctor` 会尝试本机 Chrome、Edge、Playwright Chromium。都不可用时，在当前虚拟环境运行 `python -m playwright install chromium` 并复查。实播使用本地文件，不依赖远程服务。
+## 预检结果怎么用
+
+- `doctor` 可不带原片运行。可选 `--work-dir` 指向已有的任务父目录，默认检查系统临时目录。可选 `--json` 供程序读取。实测临时文件读写、报告可用空间、检查依赖与常用中文字形，并在临时目录用 FFmpeg 试编带 AAC 的 H.264 短片，走实际播放器试播后清理。有原片时加查首中尾能否解码，保留原片不变。
+- 必需项失败会返回非零。缺运行库先安装本目录的依赖。浏览器依次尝试 Chrome、Edge、Playwright Chromium。缺少浏览器时运行 `python -m playwright install chromium` 并复查。若浏览器缺编解码支持，换用能播放测试片的浏览器。实播使用本地文件，不依赖远程服务。
+- `runtime_ready` 仅表示已测试的环境项。结合片长检查可用空间。工具列表区分技能内置计算和 Agent 待办，不探测或保证任意第三方模型可用。实际打开 `source.jpg` 和相邻帧局部，核对同一拍的帧序、目标与场线。有查看原图的能力但个别部位模糊时，只影响相应证据。试播也不能代替本片的最终验收。
 
 ## 排版参考的来源
 
