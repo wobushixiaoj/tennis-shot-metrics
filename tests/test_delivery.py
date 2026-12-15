@@ -124,6 +124,25 @@ class Delivery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "全片无可量化"):
             check_delivery(p, coverage(p))
 
+    def test_verify_compares_canonical_player_and_mp4_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "skill").mkdir()
+            result = root / "中文 result"
+            result.mkdir()
+            video = result / "review.mp4"
+            video.write_bytes(b"media")
+            (result / "index.html").write_text("player")
+            write(result / "audit.json", {"sha256": digest(video)})
+            with patch("playwright.sync_api.sync_playwright"), patch(
+                "metrics.playback.launch"
+            ), patch(
+                "metrics.playback.exercise", return_value=dict(frames=10, dropped=0)
+            ) as check:
+                verify(root / "skill" / ".." / "中文 result")
+            self.assertEqual(check.call_args.args[1], result.resolve())
+            self.assertEqual(read(result / "audit.json")["playback"], "passed")
+
     def test_retry_does_not_replace_export_or_keep_stale_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

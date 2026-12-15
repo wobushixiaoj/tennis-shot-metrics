@@ -81,6 +81,9 @@ def exercise(browser, directory, audit):
 
 
 def verify(directory):
+    # Chromium resolves ".." in file URLs. Compare canonical paths even when
+    # deliver was invoked from the skill folder with a relative output path.
+    directory = Path(directory).resolve()
     audit_path = directory / "audit.json"
     audit = read(audit_path)
     try:
