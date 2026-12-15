@@ -58,6 +58,20 @@ class Editorial(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "未到的读数"):
             review(p)
 
+    def test_first_exposure_never_blends_two_captions(self):
+        p = packet()
+        raw = np.zeros((360, 640, 3), np.uint8)
+        with patch("metrics.render.read_frame", return_value=raw), patch(
+            "metrics.render.cv2.VideoCapture"
+        ):
+            r = Renderer("synthetic", p, review(p))
+        before = np.asarray(r.frame(raw, 33))[694:758, 580:1028]
+        now = np.asarray(r.frame(raw, 34))[694:758, 580:1028]
+        after = np.asarray(r.frame(raw, 35))[694:758, 580:1028]
+        self.assertTrue(np.array_equal(before, np.asarray(r.guide)[:64]))
+        self.assertTrue(np.array_equal(now, np.asarray(r.plain[0])[:64]))
+        self.assertTrue(np.array_equal(after, np.asarray(r.photos[0])[:64]))
+
     def test_correct_foot_only_at_actual_exposure(self):
         p = packet()
         s = p["shots"][0]

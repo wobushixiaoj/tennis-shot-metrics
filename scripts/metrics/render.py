@@ -597,7 +597,7 @@ class Renderer:
             )
             at = max(contact(s), s["photo"]["frame"], s.get("take", 0))
             if s.get("focus"):
-                if i == 0 and f < at + self.fade:
+                if i == 0 and f < at:
                     im.paste(self.guide, dest)
                 elif i > 0 and f < at:
                     # Keep one visibly historical photo until current contact. Never flash the intro.
@@ -612,11 +612,7 @@ class Renderer:
                 im,
                 photo,
                 dest,
-                (
-                    1
-                    if i > 0 and s.get("focus") and f >= at
-                    else (f - at + 1) / self.fade
-                ),
+                (1 if s.get("focus") and f >= at else (f - at + 1) / self.fade),
             )
             if state["copy"]:
                 paste_fade(
