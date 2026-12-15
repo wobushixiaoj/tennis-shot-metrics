@@ -16,7 +16,8 @@ class Doctor(unittest.TestCase):
     def test_no_native_dependencies(self):
         proc = subprocess.run(
             [sys.executable, "-S", str(ROOT / "scripts/shot.py"), "doctor", "--json"],
-            capture_output=True, text=True,
+            capture_output=True,
+            text=True,
         )
         self.assertNotEqual(proc.returncode, 0)
         report = json.loads(proc.stdout)
@@ -34,7 +35,9 @@ class Doctor(unittest.TestCase):
     def test_codec_failure_cannot_pass_on_browser_availability(self):
         with tempfile.TemporaryDirectory() as tmp, patch(
             "metrics.preflight.subprocess.run",
-            return_value=subprocess.CompletedProcess([], 1, stderr=b"libx264 unavailable"),
+            return_value=subprocess.CompletedProcess(
+                [], 1, stderr=b"libx264 unavailable"
+            ),
         ):
             result = probe(work_dir=tmp)
             self.assertFalse(result["runtime_ready"])

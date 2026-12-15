@@ -12,6 +12,7 @@ if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
     from imageio_ffmpeg import get_ffmpeg_exe
     from metrics.plan import (
         LAYOUT as L,
+        EVENTS,
         ROOT,
         blank,
         contact,
@@ -28,9 +29,9 @@ if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
         summary,
         windows,
         check_delivery,
-        outstanding,
         LABELS,
     )
+    from metrics.quality import describe, LABELS_BY_LEVEL
     from metrics.playback import verify
     from metrics.render import Renderer, read_frame, font
 
@@ -111,6 +112,7 @@ def write_table(p, dst):
         + ["触球源帧", "过网源帧", "首跳源帧", "点评"]
     )
     report = coverage(p)
+    quality = report["quality"]
     rows = [header, ["---"] * len(header)]
     details = []
     with dst.with_suffix(".csv").open("w", encoding="utf-8-sig", newline="") as stream:
@@ -123,6 +125,7 @@ def write_table(p, dst):
                 "来球落地帧",
                 "近触球特写帧",
                 "拍面依据",
+                "全片覆盖",
                 "补查说明",
             ]
         )
@@ -157,6 +160,7 @@ def write_table(p, dst):
                 + [
                     s["photo"]["frame"],
                     face.get("basis", face.get("missing", "")),
+                    LABELS_BY_LEVEL[quality["level"]],
                     notes,
                 ]
             )
@@ -168,6 +172,7 @@ def write_table(p, dst):
                 "拍面以垂直为零，开正盖负。击球高从地面量，球高从穿网位置的网带量，球深从网到回球首跳。读数为估计，不判线。",
                 "拍面取所示近触球原帧估计，可能与实际接触瞬间不同。近直为定性观察。"
                 + summary(report),
+                describe(quality),
                 table,
                 *details,
             ]
@@ -324,6 +329,19 @@ def recover(src, p, dst):
         report["sheets"].append(
             dict(shot=index, key=key, frames=frames, crop=crop, file=name)
         )
+    quality = report["quality"]
+    for row in quality["layers"]:
+        if row["segments"]:
+            continue
+        lo, hi = row["window"]
+        # An overview for the agent, never fabricated trajectory samples.
+        frames = np.linspace(lo, hi, min(12, hi - lo + 1), dtype=int).tolist()
+        name = f"s{row['shot']:02d}-track-{row['key']}.jpg"
+        sheet(src, dst / name, frames)
+        report["sheets"].append(
+            dict(shot=row["shot"], key=row["key"], frames=frames, file=name)
+        )
+    print(describe(quality), *quality["issues"], sep="\n")
     write(dst / "coverage.json", report)
     print(summary(report))
     print("补证图已保存，请实看后补测或记录 recheck，再继续 deliver。", dst, flush=True)
@@ -332,7 +350,9 @@ def recover(src, p, dst):
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
-    doctor = sub.add_parser("doctor", help="检查本地交付环境，可选原片和已存在的任务父目录")
+    doctor = sub.add_parser(
+        "doctor", help="检查本地交付环境，可选原片和已存在的任务父目录"
+    )
     doctor.add_argument("video", nargs="?", type=Path)
     doctor.add_argument("--work-dir", type=Path)
     doctor.add_argument("--json", action="store_true")
@@ -392,21 +412,36 @@ def run():
     p = read(a.plan)
     if a.action == "recover":
         require(p.get("source") == meta, "补证原片不匹配")
+        require(
+            all(
+                all(
+                    isinstance(s["events"].get(k, {}).get("frame"), int) for k in EVENTS
+                )
+                for s in p["shots"]
+            ),
+            "请先用 sheet 核实四事件，再按拍补测",
+        )
         recover(src, p, a.output)
         return
     total = validate(p, meta)
     report = coverage(p)
+    quality = report["quality"]
     print(summary(report))
-    pending = outstanding(p, report)
+    print(describe(quality), *quality["issues"], sep="\n")
+    pending = report["outstanding"]
     if pending:
         print("待补查，运行 recover 获取原帧：" + "、".join(pending))
     if a.action == "deliver":
-        if pending:
+        if pending or any(r.get("needs_review") for r in quality["layers"]):
             a.output.parent.mkdir(parents=True, exist_ok=True)
             folder = Path(tempfile.mkdtemp(prefix="recheck-", dir=a.output.parent))
             recover(src, p, folder / "evidence")
         check_delivery(p, report)
     r = Renderer(src, p)
+    if quality["level"] == "diagnostic":
+        r.heading = "诊断片 · 证据有限"
+    elif a.action == "render" and quality["level"] == "pending":
+        r.heading = "诊断片 · 待补证"
     print(
         f"{len(p['shots'])} 拍，已绑定 {total} 个事件。自动检查不判断动作或测量准确性。"
     )
@@ -414,6 +449,10 @@ def run():
         for i, shot in enumerate(p["shots"], 1):
             if "stroke" in shot:
                 print(f"第{i}拍 {stroke_label(shot)}　{shot['stroke']['basis']}")
+        if quality["level"] == "pending":
+            raise ValueError("待补证。核实标定及缺项后重新 check。")
+        if not any(k in report["counts"] for k in ("estimate", "interval")):
+            raise ValueError("全片无可量化项，仅提供诊断及补拍建议")
         return
     out = a.output
     out.mkdir(parents=True, exist_ok=False)
@@ -446,7 +485,7 @@ def run():
         finally:
             cap.release()
         if a.action == "preview":
-            print("预览已生成，尚无成片。完整复盘请继续 deliver。")
+            print("预览已生成，尚无成片。检查并补证后继续 deliver。")
     if a.action in ("render", "deliver"):
         result = movie(src, r, out / "review.mp4")
         result.update(
@@ -458,8 +497,20 @@ def run():
                 "coverage": report,
             }
         )
+        result["mode"] = a.action
         write(out / "audit.json", result)
-        (out / "index.html").write_text(PLAYER, encoding="utf8")
+        player = PLAYER
+        if quality["level"] != "paired" or a.action == "render":
+            status = (
+                "低层试片"
+                if a.action == "render"
+                else {
+                    "diagnostic": "诊断片 · 证据有限，详见逐拍表",
+                    "limited": "部分可测 · 缺项见逐拍表",
+                }[quality["level"]]
+            )
+            player = PLAYER.replace("</style>", f"</style><div>{status}</div>")
+        (out / "index.html").write_text(player, encoding="utf8")
         if a.action == "deliver":
             print("即将实播", out / "index.html", flush=True)
             verify(out)

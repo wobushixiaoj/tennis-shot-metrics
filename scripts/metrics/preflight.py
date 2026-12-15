@@ -1,6 +1,7 @@
 """Local runtime probes. A successful probe says nothing about visual judgement."""
 
 import importlib
+from importlib.util import find_spec
 import json
 from pathlib import Path
 import shutil
@@ -38,9 +39,28 @@ def probe(video=None, work_dir=None):
             except (ImportError, OSError) as exc:
                 failures.append(str(exc))
         if failures:
-            raise RuntimeError("执行 python -m pip install -r requirements.txt。"
-                               + " / ".join(failures))
+            raise RuntimeError(
+                "执行 python -m pip install -r requirements.txt。"
+                + " / ".join(failures)
+            )
         return "NumPy、Pillow、OpenCV、imageio-ffmpeg 可加载"
+
+    def geometry():
+        from measure import Camera
+        import numpy as np
+
+        # Closed-form fixture with known floor position and camera height.
+        cam = Camera(
+            dict(
+                K=[[200, 0, 100], [0, 200, 100], [0, 0, 1]],
+                R=[[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+                t=[0, 2, 10],
+            )
+        )
+        pos = cam.intersect([100, 140], 2, 0)
+        if not np.allclose(pos, [0, 0, 0]):
+            raise ValueError("测量工具的已知地面点回算不符")
+        return "已标定样例可回算地面点，原片仍需另行标定"
 
     def glyphs():
         from metrics.render import font, font_path
@@ -71,12 +91,33 @@ def probe(video=None, work_dir=None):
         from imageio_ffmpeg import get_ffmpeg_exe
 
         proc = subprocess.run(
-            [get_ffmpeg_exe(), "-nostdin", "-v", "error", "-f", "lavfi",
-             "-i", "testsrc2=size=160x90:rate=30", "-f", "lavfi", "-i",
-             "anullsrc=r=44100:cl=stereo", "-t", "0.8", "-c:v", "libx264",
-             "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart",
-             str(directory / "review.mp4")],
-            capture_output=True, timeout=20,
+            [
+                get_ffmpeg_exe(),
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=30",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=44100:cl=stereo",
+                "-t",
+                "0.8",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+                str(directory / "review.mp4"),
+            ],
+            capture_output=True,
+            timeout=20,
         )
         if proc.returncode:
             raise RuntimeError(proc.stderr.decode(errors="replace")[-500:])
@@ -91,22 +132,30 @@ def probe(video=None, work_dir=None):
         with sync_playwright() as pw:
             browser = launch(pw.chromium)
             try:
-                info = exercise(browser, directory, dict(frames=24, fps=30, source_audio=True))
+                info = exercise(
+                    browser, directory, dict(frames=24, fps=30, source_audio=True)
+                )
             finally:
                 browser.close()
         return f"{info['browser']}，本地测试片实播 {info['frames']} 帧，含音轨"
 
     def reference():
         from shot import layout_reference
+
         path = layout_reference()
         if path is None:
             raise ValueError("无可用样图，按母版执行并说明")
         return path
 
     parent = Path(work_dir or tempfile.gettempdir()).resolve()
-    test("Python", "建议", lambda: sys.version.split()[0] + "，已支持 3.11 / 3.12")
+    test(
+        "Python",
+        "必须",
+        lambda: sys.version.split()[0] + "，支持范围 3.11 / 3.12，其他版本未验证",
+    )
     storage = test("任务父目录", "必须", writable)
     if test("依赖", "必须", dependencies):
+        test("几何计算", "必须", geometry)
         test("中文字体", "必须", glyphs)
         test("排版参考", "建议", reference)
         if video is not None:
@@ -117,14 +166,24 @@ def probe(video=None, work_dir=None):
                 if test("FFmpeg", "必须", encode):
                     test("播放器", "实播必须", play)
     ready = not any(r["status"] != "ok" and r["need"] != "建议" for r in results)
+    candidates = [k for k in ("mediapipe", "ultralytics") if find_spec(k)]
     return dict(
-        runtime_ready=ready, checks=results,
+        runtime_ready=ready,
+        optional_modules=candidates,
+        checks=results,
         agent_checks=[
             "打开原片连续帧及局部裁图，分清主体、拍框和同一颗球。无法看图时不可作动作判断。",
             "逐拍检查四事件和场地参照。球过网、远端首跳与身体遮挡由原帧确认。",
         ],
         tools=[
             "内置取帧、局部放大、已标定观测的几何计算、渲染和播放器验收。",
+            "可选模块 "
+            + (
+                "、".join(candidates)
+                if candidates
+                else "未发现 MediaPipe 或 Ultralytics"
+            )
+            + "。只查模块名，不代表已有可用权重或能识别本片。",
             "相机标定、人体姿态与目标球识别需 Agent 取证或调用可用的本地工具。没有预装模型也可逐帧核对。",
         ],
     )

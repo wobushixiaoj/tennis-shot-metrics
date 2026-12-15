@@ -34,6 +34,11 @@ def sample(n=1):
         "source": src,
         "title": "回合复盘",
         "camera": [[0, 0, 0, 640]],
+        "camera_calibration": {
+            "K": [[700, 0, 320], [0, 700, 180], [0, 0, 1]],
+            "R": [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
+            "t": [-1, 2, 20],
+        },
         "shots": [],
     }
     for i in range(n):
@@ -76,6 +81,12 @@ def sample(n=1):
             s["metrics"], (1.2, -7, 16, 1.2, [9, 10]), (34, 35, 42, 56, 77)
         ):
             s["metrics"][name] = {"from": off + j, "value": v, "basis": "synthetic"}
+        s["metrics"]["face"]["sample_frame"] = off + 34
+        s["tracks"]["leg"] = [
+            [off + 30, 135, 180, 155, 230],
+            [off + 31, 134, 181, 154, 231],
+        ]
+        s["tracks"]["racket"] = [[off + 33, 160, 156], [off + 34, 171, 153]]
         s["tracks"]["arm"] = [
             [off + 32, 120, 110, 148, 154],
             [off + 33, 120, 110, 150, 158],

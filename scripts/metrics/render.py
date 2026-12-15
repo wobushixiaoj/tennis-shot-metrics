@@ -262,6 +262,7 @@ def arm_edges(shot):
 class Renderer:
     def __init__(self, path, plan):
         self.p = plan
+        self.heading = plan["title"]
         self.shots = plan["shots"]
         self.fps = plan["source"]["fps"]
         self.guide = detail()
@@ -488,7 +489,7 @@ class Renderer:
         im = Image.new("RGB", L["canvas"], C["paper"])
         d = ImageDraw.Draw(im)
         d.rounded_rectangle((52, 56, 59, 93), 3, fill=C["green"])
-        txt(d, 80, 54, self.p["title"], 40, "ink")
+        txt(d, 80, 54, self.heading, 40, "ink")
         num = min(self.total, L["columns_per_page"])
         j = max(0, active - state["page"])
         for k in range(num):

@@ -1,7 +1,8 @@
 """Audit five reported quantities separately from raw timing and non-scored footage."""
 
 from collections import Counter
-from .plan import LAYOUT, contact, require, text
+from .quality import assess, reviewed
+from .plan import LAYOUT, contact, require
 
 LABELS = {key: label for key, label, *_ in LAYOUT["rows"]}
 
@@ -40,7 +41,7 @@ def coverage(plan):
                         "recheck": m.get("recheck"),
                     }
                 )
-    return {
+    report = {
         "scored": len(shots) - len(excluded),
         "excluded": excluded,
         "cells": sum(counts.values()),
@@ -48,6 +49,11 @@ def coverage(plan):
         "fields": {k: dict(v) for k, v in fields.items()},
         "gaps": gaps,
     }
+    report["quality"] = assess(plan)
+    report["outstanding"] = outstanding(plan, report)
+    if report["outstanding"]:
+        report["quality"]["level"] = "pending"
+    return report
 
 
 def summary(report):
@@ -76,33 +82,43 @@ def outstanding(plan, report):
             if i + 1 < len(plan["shots"])
             else plan["source"]["frames"]
         )
-        flight = item["key"] in ("launch", "clearance", "depth")
-        if (
-            not text(proof.get("method"))
-            or not isinstance(frames, list)
-            or not frames
-            or any(type(f) != int or not start <= f < end for f in frames)
-            or (
-                flight
-                and not any(f > contact(s) for f in frames)
-                and end > contact(s) + 1
+        key = item["key"]
+        t = contact(s)
+        if key in ("face", "height"):
+            lo, hi = s["events"]["player_contact"]["interval"]
+            valid = reviewed(proof, start, end - 1) and any(
+                lo <= f <= hi for f in frames
             )
-            or (
-                item["key"] in ("face", "height")
-                and not any(
-                    s["events"]["player_contact"]["interval"][0]
-                    <= f
-                    <= s["events"]["player_contact"]["interval"][1]
-                    for f in frames
+        else:
+            # Inspect the actual flight, not just two frames at contact.
+            cross = (s.get("crossing") or {}).get("frame")
+            landing = (s.get("landing") or {}).get("frame")
+            last = end - 1
+            if i + 1 < len(plan["shots"]):
+                last = min(
+                    last, plan["shots"][i + 1]["events"]["opponent_contact"]["frame"]
                 )
+            lo = (cross or t) if key == "depth" else t
+            hi = (cross or last) if key == "launch" else last
+            event = {"depth": landing, "clearance": cross}.get(key)
+            valid = (
+                reviewed(proof, start, end - 1)
+                and (
+                    lo in frames
+                    if hi <= lo
+                    else len({f for f in frames if lo < f <= hi}) >= min(2, hi - lo)
+                )
+                and (event is None or min(frames) <= event <= max(frames))
             )
-        ):
+        if not valid:
             pending.append(f'第{i+1}拍的{LABELS[item["key"]]}')
     return pending
 
 
 def check_delivery(plan, report):
-    pending = outstanding(plan, report)
+    # Inspect the current plan even if a caller retained a pre-edit report.
+    report = coverage(plan)
+    pending = report["outstanding"]
     require(
         not pending,
         "请 Agent 查看补证图，补测或记录 recheck 后直接重试 deliver："
@@ -112,6 +128,10 @@ def check_delivery(plan, report):
         any(k in report["counts"] for k in ("estimate", "interval")),
         "全片无可量化项，仅提供诊断及补拍建议",
     )
+
+    result = report["quality"]
+    require(not result["issues"], "需补证：" + "；".join(result["issues"]))
+    return result
 
 
 def windows(plan):
