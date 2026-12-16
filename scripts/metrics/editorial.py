@@ -1,6 +1,7 @@
 """Source-bound visual cues, timing and measurement checks for new runs."""
 
 import math
+import re
 from .torso import audit_axes, AXES, history, paired_change
 import numpy as np
 from .plan import contact, ready, require, text, LAYOUT, camera
@@ -216,16 +217,19 @@ def face_review(p, s):
         "缺失曝光须解释遮挡，至少两张可核对框沿",
     )
     for entry in measured:
-        marks = entry["hoop"]
-        require(
-            isinstance(marks, list)
-            and len(marks) == 8
-            and all(
-                0 <= m < p["source"]["height" if j in (1, 3, 7) else "width"]
-                for j, m in enumerate(marks)
-            ),
-            "拍面标点须在原图内",
-        )
+        for field in ("hoop", "repeat_hoop"):
+            if field not in entry:
+                continue
+            marks = entry[field]
+            require(
+                isinstance(marks, list)
+                and len(marks) == 8
+                and all(
+                    0 <= m < p["source"]["height" if j in (1, 3, 7) else "width"]
+                    for j, m in enumerate(marks)
+                ),
+                "拍面标点须在原图内",
+            )
     result = camera_model.window(measured)
     ranges = {o["frame"]: o.get("limits") for o in result}
     require(
@@ -240,6 +244,15 @@ def face_review(p, s):
         and value * limits[0] > 0,
         "所选帧的拍面方向或数值缺乏支持，核查标点，跨零时改为有依据的近直或未测",
     )
+    selected = next(q for q in measured if q["frame"] == sample)
+    if "repeat_hoop" in selected:
+        repeat = camera_model.repeat(selected)
+        row["repeat_check"] = repeat
+        shared = repeat["consistent_range"]
+        require(
+            shared and shared[0] - 0.5 <= value <= shared[1] + 0.5,
+            "同帧复标不支持该读数，请复看原图，冲突仍在时撤下数值",
+        )
     change = any(v and v[0] * v[1] > 0 and v[0] * value < 0 for v in ranges.values())
     status = (
         "相邻帧开合不同"
@@ -251,6 +264,27 @@ def face_review(p, s):
         )
     )
     return dict(row, limits=ranges, status=status)
+
+
+def review_prompts(s, face, fps):
+    """Prompts for visual review, never an automated coaching score."""
+    body = "".join(s["note"]["lines"])
+    flags = []
+    if re.search(
+        r"(?:第[一二三四五六七八九十百0-9]+|首|上[一个]?|前[一几]|另一)拍", body
+    ):
+        flags.append("跨拍比较。请独立说明这拍的依据和实际结果")
+    if face["status"] in ("相邻帧开合不同", "邻帧不全") or face["offset"]:
+        if re.search(r"拍面|开合|微盖|微开|角度|帧开|帧盖|°", body):
+            flags.append("拍面只代表所选曝光。别据此诊断触球瞬间，改查可见的打点与球路")
+    if s["focus"]["target"] in JOINTS:
+        end = s["focus"]["window"][1]
+        duration = (end - lead_at(s) + 1) / fps / LAYOUT["speed"]
+        if duration < LAYOUT["transition_seconds"] + 0.35:
+            flags.append(
+                "身体标记和首句同时出现的时间很短。先核对真实动作窗，再考虑提前首句或改用触球实帧"
+            )
+    return flags
 
 
 def review(p):
@@ -284,6 +318,7 @@ def review(p):
                 read_seconds=round(seconds, 2),
                 lines=note["lines"],
                 face=face,
+                review_prompts=review_prompts(s, face, p["source"]["fps"]),
                 axes=axes,
                 turn={k: paired_change(axes, k) for k in ("early", "late")},
             )

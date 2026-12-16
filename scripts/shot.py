@@ -188,7 +188,7 @@ def write_table(p, dst, origins=None, findings=()):
     if findings and any(x.get("axes") for x in findings):
         details.append("## 肩髋转动复核")
         details.append(
-            "橙色为肩，青色为髋。下列角度仅指短弧对应时段内模型估计的方向变化量，取绝对值。各时段可能不同，不能相减作肩髋分离角，也不代表整拍转幅或发力大小。片头区域在触球后保留本拍触球前那一段的估计。短横线表示没有同时段的可靠估计，不能读作零。"
+            "橙色为肩，青色为髋。下列角度仅指所列原片短时段内模型估计的方向变化量，取绝对值。各时段可能不同，不能相减作肩髋分离角，也不代表整拍转幅或发力大小。片头区域在触球后保留本拍触球前那一段的估计。短横线表示没有同时段的可靠估计，不能读作零。"
         )
         for finding in findings:
             items = []
@@ -599,6 +599,8 @@ def run():
         print(
             f'第{row["shot"]}拍 {row["focus"]["target"]} F{row["lead"]} 首句 → F{row["full"]} 全文，留读约 {row["read_seconds"]} 秒。{row["face"]["status"]}'
         )
+        for prompt in row.get("review_prompts", []):
+            print(f'第{row["shot"]}拍 待目检 · {prompt}')
         if (
             row["lead"] - contact(p["shots"][row["shot"] - 1])
             > meta["fps"] * L["transition_seconds"]

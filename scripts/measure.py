@@ -76,6 +76,21 @@ class Camera:
                 results.append(dict(frame=frame, unresolved=str(exc)))
         return results
 
+    def repeat(self, entry):
+        """Two independent readings of the very same exposure. Never average across frames."""
+        frame = entry["frame"]
+        limits = []
+        for field in ("hoop", "repeat_hoop"):
+            item = self.window([dict(frame=frame, hoop=entry[field])])[0]
+            limits.append(item.get("limits"))
+        common = None
+        if all(limits):
+            lo = max(a[0] for a in limits)
+            hi = min(a[1] for a in limits)
+            if lo <= hi and all(a[0] * a[1] > 0 for a in limits):
+                common = [lo, hi]
+        return dict(frame=frame, limits=limits, consistent_range=common)
+
     def estimate(self, obs):
         result = {}
         if "impact" in obs:
@@ -102,6 +117,9 @@ class Camera:
             result["face_window"] = self.window(
                 obs["face_window"], obs.get("aspects", [1.17, 1.28, 1.40])
             )
+            repeats = [self.repeat(q) for q in obs["face_window"] if "repeat_hoop" in q]
+            if repeats:
+                result["repeat_check"] = repeats
         if "hoop" in obs:
             result["face_candidates_degrees"] = [
                 self.hoop(obs["hoop"], aspect)
