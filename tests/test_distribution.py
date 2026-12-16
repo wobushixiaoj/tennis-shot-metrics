@@ -107,3 +107,39 @@ class Distribution(unittest.TestCase):
         del os.environ["TENNIS_FONT_INDEX"]
         with self.assertRaisesRegex(ValueError, "TENNIS_FONT"):
             render.font(32)
+
+
+class ShareProfiles(unittest.TestCase):
+    def test_redskill_retains_all_code_and_core_documents(self):
+        from tools.share import FILES, OPTIONAL_ASSETS, payload
+
+        self.assertEqual(len(FILES), 35)
+        lean = FILES - OPTIONAL_ASSETS
+        self.assertEqual(len(lean), 32)
+        self.assertTrue(
+            {
+                "SKILL.md",
+                "README.md",
+                "requirements.txt",
+                "assets/OFL.txt",
+                "assets/layout.json",
+            }
+            <= lean
+        )
+        self.assertEqual(
+            {f for f in lean if f.endswith(".py")},
+            {str(f.relative_to(ROOT)) for f in (ROOT / "scripts").rglob("*.py")},
+        )
+        for name in sorted(lean):
+            source = (ROOT / name).read_bytes()
+            self.assertEqual(payload(name, source, False), source)
+            content = payload(name, source, True)
+            if name != "README.md":
+                self.assertEqual(content, source)
+            if name.endswith(".md"):
+                for ref in OPTIONAL_ASSETS:
+                    self.assertNotIn(ref, content.decode("utf8"))
+        self.assertIn(
+            "scripts/shot.py doctor",
+            payload("README.md", (ROOT / "README.md").read_bytes(), True).decode(),
+        )

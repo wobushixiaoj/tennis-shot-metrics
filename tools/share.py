@@ -30,21 +30,48 @@ FILES = {
 }
 
 
+OPTIONAL_ASSETS = {
+    "agents/openai.yaml",
+    "assets/RallyDisplaySC-Bold.otf",
+    "assets/layout-reference.png",
+}
+
+
+def payload(name, data, redskill):
+    if not redskill or name != "README.md":
+        return data
+    # Keep the local README useful when the static PNG cannot be uploaded.
+    lines = data.decode("utf8").splitlines(keepends=True)
+    matches = [
+        i
+        for i, line in enumerate(lines)
+        if line.startswith('<img src="assets/layout-reference.png"')
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            "Check README layout image before building the text-only package"
+        )
+    lines[matches[0]] = (
+        "运行 `python scripts/shot.py doctor`，打开「排版参考」给出的本地示意图。无需下载样图。\n"
+    )
+    return "".join(lines).encode("utf8")
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT)
 
 
-def build(output):
+def build(output, *, redskill=False):
     commit = git("rev-parse", "HEAD").decode().strip()
     files = {}
-    for name in sorted(FILES):
+    for name in sorted(FILES - OPTIONAL_ASSETS if redskill else FILES):
         meta = git("ls-tree", commit, "--", name)
         if not meta.startswith((b"100644 blob ", b"100755 blob ")):
             raise ValueError(f"Missing regular file in commit: {name}")
         data = git("show", commit + ":" + name)
         if (ROOT / name).read_bytes() != data:
             raise ValueError(f"Uncommitted change to {name}")
-        files[name] = data
+        files[name] = payload(name, data, redskill)
     output.mkdir(parents=True, exist_ok=False)
     base = output / "tennis-shot-metrics"
     digest = lambda d: hashlib.sha256(d).hexdigest()
@@ -68,6 +95,8 @@ def build(output):
             raise ValueError("Archive content mismatch")
     manifest = dict(
         commit=commit,
+        profile="redskill" if redskill else "full",
+        total_bytes=sum(map(len, files.values())),
         zip_sha256=digest(archive.read_bytes()),
         files={k: digest(v) for k, v in files.items()},
     )
@@ -78,4 +107,10 @@ def build(output):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("output", type=Path)
-    build(cli.parse_args().output)
+    cli.add_argument(
+        "--redskill",
+        action="store_true",
+        help="Omit the binary font, PNG and optional Codex UI metadata",
+    )
+    args = cli.parse_args()
+    build(args.output, redskill=args.redskill)
