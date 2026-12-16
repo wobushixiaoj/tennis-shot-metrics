@@ -21,3 +21,8 @@
 !/assets/FONT.md
 !/tools/
 !/tools/subset_font.py
+
+!/evals/
+!/evals/*.md
+!/evals/*.py
+!/tools/share.py
