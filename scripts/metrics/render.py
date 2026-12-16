@@ -29,34 +29,138 @@ from .landing_history import history_plate, court_scale, court_xy
 C = L["ink"]
 
 
-def font_path():
-    # A shipped face makes both text widths and stroke weights independent of the host.
-    path = Path(
-        os.environ.get("TENNIS_FONT", ROOT / "assets/RallyDisplaySC-Bold.otf")
-    ).expanduser()
-    require(path.is_file(), "请恢复包内字体或用 TENNIS_FONT 指定简体中文粗体")
-    return str(path)
+# Only probe named local files. Never install or copy fonts into a skill.
+_REQUIRED = "击球拍面深高出仰角髋肩转幅估值近直约开盖首跳回落点示意图≈°−–—→0123456789"
 
 
-@lru_cache(None)
-def font(n, digit=False):
-    din = os.environ.get(
-        "TENNIS_DIGITS", "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf"
+def system_fonts():
+    # Known SC faces in collections. Do not assume that index zero is SC.
+    for root in (
+        Path.home() / "Library/Fonts",
+        Path.home() / ".local/share/fonts",
+        Path("/Library/Fonts"),
+        Path("/usr/local/share/fonts"),
+        Path("/usr/share/fonts/opentype/noto"),
+        Path("/usr/share/fonts/noto-cjk"),
+        Path("/usr/share/fonts/opentype/source-han-sans"),
+        Path("/usr/share/fonts/adobe-source-han-sans"),
+    ):
+        for filename, index in (
+            ("NotoSansCJKsc-Bold.otf", 0),
+            ("SourceHanSansSC-Bold.otf", 0),
+            ("NotoSansCJK-Bold.ttc", 2),
+            ("SourceHanSans-Bold.ttc", 2),
+        ):
+            yield root / filename, index
+    if os.name == "nt":
+        root = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+        for name in ("msyhbd.ttc", "msyhbd.ttf", "simhei.ttf"):
+            yield root / name, 0
+    for folder in ("/System/Library/Fonts", "/System/Library/Fonts/Supplemental"):
+        path = Path(folder) / "PingFang.ttc"
+        if path.is_file():
+            for i in range(24):
+                try:
+                    family, style = ImageFont.truetype(str(path), 32, index=i).getname()
+                except OSError:
+                    break
+                if family == "PingFang SC" and style in ("Semibold", "Bold"):
+                    yield path, i
+    yield Path("/System/Library/Fonts/STHeiti Medium.ttc"), 1
+
+
+def missing_glyphs(face, value):
+    unknown = bytes(face.getmask(chr(0x378)))
+    return sorted(
+        c
+        for c in set(value)
+        if not c.isspace()
+        and (not face.getmask(c).getbbox() or bytes(face.getmask(c)) == unknown)
     )
-    if digit and Path(din).is_file():
-        return ImageFont.truetype(din, n)
-    path = font_path()
-    index = (
-        int(
-            os.environ.get(
-                "TENNIS_FONT_INDEX",
-                2 if Path(path).name == "NotoSansCJK-Bold.ttc" else 0,
+
+
+@lru_cache(maxsize=8)
+def select_font(asset, custom, requested_index):
+    if custom is not None:
+        path = Path(custom).expanduser()
+        try:
+            index = int(
+                requested_index
+                if requested_index is not None
+                else (
+                    2
+                    if path.name in ("NotoSansCJK-Bold.ttc", "SourceHanSans-Bold.ttc")
+                    else 1 if path.name == "STHeiti Medium.ttc" else 0
+                )
             )
-        )
-        if "TENNIS_FONT" in os.environ
-        else 0
+            require(path.is_file() and index >= 0, "路径不存在或索引无效")
+            face = ImageFont.truetype(str(path), 32, index=index)
+            missing = missing_glyphs(face, _REQUIRED)
+            require(not missing, "缺字 " + "".join(missing))
+        except (OSError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                f"请检查 TENNIS_FONT 和 TENNIS_FONT_INDEX（{exc}）"
+            ) from exc
+        return str(path), index, "custom"
+
+    def candidates():
+        yield asset, 0, "bundled"
+        for path, index in system_fonts():
+            yield path, index, "system"
+
+    for path, index, source in candidates():
+        try:
+            if not path.is_file():
+                continue
+            face = ImageFont.truetype(str(path), 32, index=index)
+            if not missing_glyphs(face, _REQUIRED):
+                return str(path), index, source
+        except (OSError, ValueError):
+            continue
+    raise ValueError(
+        "未找到可用的简体中文字体。请用 TENNIS_FONT 指定已授权的本机中文粗体，TTC 可加 TENNIS_FONT_INDEX，或使用含字体的完整版。"
     )
+
+
+def selected():
+    return select_font(
+        ROOT / "assets/RallyDisplaySC-Bold.otf",
+        os.environ.get("TENNIS_FONT"),
+        os.environ.get("TENNIS_FONT_INDEX"),
+    )
+
+
+def font_path():
+    return selected()[0]
+
+
+@lru_cache(maxsize=128)
+def load_face(path, n, index):
     return ImageFont.truetype(path, n, index=index)
+
+
+@lru_cache(maxsize=8)
+def digit_face(custom):
+    path = Path(
+        custom or "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf"
+    ).expanduser()
+    if path.is_file():
+        try:
+            if not missing_glyphs(load_face(str(path), 32, 0), "0123456789.–"):
+                return str(path)
+        except (OSError, ValueError):
+            pass
+    require(custom is None, "请检查 TENNIS_DIGITS 指定的数字字体和区间符号")
+    return None
+
+
+def font(n, digit=False):
+    if digit:
+        din = digit_face(os.environ.get("TENNIS_DIGITS"))
+        if din:
+            return load_face(din, n, 0)
+    path, index, _ = selected()
+    return load_face(path, n, index)
 
 
 def typography():
@@ -67,23 +171,24 @@ def typography():
     return dict(
         chinese=info(font(46)),
         numbers=info(font(60, True)),
-        custom="TENNIS_FONT" in os.environ,
+        source=selected()[2],
+        custom=selected()[2] == "custom",
     )
 
 
 @lru_cache(maxsize=1024)
-def check_glyphs(value):
-    face = font(32)
-    unknown = bytes(face.getmask(chr(0x378)))
-    missing = sorted(
-        {c for c in value if not c.isspace() and bytes(face.getmask(c)) == unknown}
-    )
+def _check_glyphs(face, value):
+    missing = missing_glyphs(face, value)
     require(
         not missing,
         "字体缺字 "
         + "".join(missing)
         + "，请通过 TENNIS_FONT 指定完整简体中文粗体后重试",
     )
+
+
+def check_glyphs(value):
+    _check_glyphs(font(32), value)
 
 
 def txt(d, x, y, s, n, color, anchor="lt", digit=False):
@@ -167,7 +272,9 @@ def card(lines):
     return im
 
 
-def detail(photo=None, angle=None, *, coda=False, offset=0, unstable=False):
+def detail(
+    photo=None, angle=None, *, coda=False, offset=0, unstable=False, example=False
+):
     w, h = L["detail"][2:]
     im = Image.new("RGB", (w, h + 64), C["paper"])
     d = ImageDraw.Draw(im)
@@ -194,7 +301,7 @@ def detail(photo=None, angle=None, *, coda=False, offset=0, unstable=False):
         d.rectangle((photo.width, 64, w - 1, h + 63), fill=C["deep"])
         txt(d, (w + photo.width) // 2, 150, "不计入", 29, "bone", "mt")
         return im
-    title = "近帧拍面"
+    title = "拍面示意" if example else "近帧拍面"
     if offset:
         title = f"触球{'后' if offset>0 else '前'}{abs(offset)}帧"
     elif unstable:
@@ -705,3 +812,118 @@ class Renderer:
             m = self.chart(state["points"], diff + 1 if diff < 16 else 0)
             im.paste(m, L["court"][:2], m)
         return im
+
+
+def layout_example():
+    """Offline, synthetic guide to the current layout. Never a source of observations."""
+    im = Image.new("RGB", L["canvas"], C["paper"])
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((52, 56, 59, 93), 3, fill=C["green"])
+    txt(d, 80, 54, "排版示意", 42, "ink")
+    for x, word, color in ((449, "肩", "#b35326"), (594, "髋", "#207960")):
+        txt(d, x, 59, word, 34, color)
+        d.line((x + 45, 77, x + 80, 77), color, 4)
+        d.ellipse((x + 75, 72, x + 85, 82), fill=color)
+    for k in range(10):
+        d.line(
+            (82 + k * 23, 116, 95 + k * 23, 116),
+            C["green" if k <= 5 else "rule"],
+            4 if k == 5 else 2,
+        )
+
+    # Use real panel renderers over an illustrated court, never a personal frame.
+    scene = Image.new("RGB", L["main"][2:], "#a9cfc4")
+    g = ImageDraw.Draw(scene)
+    g.rectangle((0, 108, 1080, 267), fill="#224843")
+    for x in range(0, 1080, 130):
+        g.line((x, 108, x, 267), "#366359", 4)
+    g.rectangle((0, 267, 1080, 528), fill="#4b7972")
+    g.polygon(
+        [(327, 276), (1080, 276), (1080, 528), (907, 528)],
+        "#ad6547",
+        outline="#fae4c3",
+        width=4,
+    )
+    g.line((588, 389, 1080, 374), "#fae4c3", 4)
+    for x in range(827, 1081, 11):
+        g.line((x, 195 - (x - 827) // 9, x, 298 + (x - 827) // 3), C["deep"], 2)
+    g.line((827, 195, 1080, 167), C["bone"], 7)
+    g.line((827, 185, 827, 305), C["deep"], 8)
+    g.ellipse((58, 419, 304, 445), fill="#29574c")
+
+    def segment(pts, color, width):
+        g.line(pts, color, width, joint="curve")
+        for x, y in pts:
+            r = width // 2
+            g.ellipse((x - r, y - r, x + r, y + r), color)
+
+    skin = "#e2aa75"
+    for a, b, c in [
+        ((169, 279), (142, 357), (87, 419)),
+        ((201, 281), (235, 343), (254, 417)),
+    ]:
+        segment([a, b, c], skin, 24)
+        segment([a, ((a[0] + b[0]) // 2, (a[1] + b[1]) // 2)], "#132e37", 49)
+        segment([c, (c[0] + 31, 424)], C["bone"], 16)
+    g.polygon([(155, 165), (247, 182), (219, 285), (144, 273)], "#eaf2d6")
+    g.ellipse((171, 102, 222, 164), skin)
+    g.pieslice((167, 95, 220, 156), 180, 360, C["deep"])
+    g.line((166, 126, 235, 123), C["deep"], 8)
+    segment([(231, 192), (277, 216), (300, 167)], skin, 20)
+    segment([(158, 184), (236, 217), (151, 148)], skin, 21)
+    g.line((151, 148, 125, 106), C["bone"], 8)
+    g.ellipse((65, 45, 138, 119), outline="#fbb979", width=6)
+    segment([(158, 184), (231, 192)], "#ff9559", 7)
+    segment([(156, 269), (211, 280)], C["jade"], 7)
+    g.line(
+        [(365 + 55 * i, round(224 - 17 * i + 0.62 * i * i)) for i in range(12)],
+        C["honey"],
+        5,
+    )
+    g.ellipse((959, 101, 981, 123), "#e4ff6e")
+    im.paste(scene, L["main"][:2])
+    points = [(-2, 7), (2, 9), (1, 8), (-1, 10), (-2, 8)]
+    plate = history_plate(
+        points,
+        len(points),
+        0,
+        *L["court"][2:],
+        font(53),
+        font(55, True),
+        count_label="05",
+    )
+    im.paste(plate, L["court"][:2], plate)
+    base = L["main"][1] + L["main"][3]
+    d.line((52, base + 4, 1028, base + 4), fill=C["rule"], width=2)
+    txt(d, 52, base + 26, "06", 60, "green", digit=True)
+    txt(d, 68 + font(60, True).getlength("06"), base + 40, "/ 10", 28, "muted")
+    im.paste(
+        card(["球高，别只看拍面。", "拍头也在向上挥，", "球高出网带两米。"]),
+        L["copy"][:2],
+    )
+    photo = Image.new("RGB", (L["photo_width"], L["detail"][3]), "#204340")
+    p = ImageDraw.Draw(photo)
+    p.ellipse((100, 12, 194, 183), outline=C["honey"], width=6)
+    p.line((147, 180, 147, 223), C["bone"], 7)
+    for dy in range(-65, 66, 13):
+        r = round(43 * math.sqrt(1 - (dy / 80) ** 2))
+        p.line((147 - r, 98 + dy, 147 + r, 98 + dy), C["sub"], 2)
+    for dx in range(-32, 33, 8):
+        h = round(80 * math.sqrt(1 - (dx / 44) ** 2))
+        p.line((147 + dx, 98 - h, 147 + dx, 98 + h), C["sub"], 1)
+    photo = photo.rotate(
+        9, resample=Image.Resampling.BICUBIC, center=(147, 98), fillcolor="#204340"
+    )
+    ImageDraw.Draw(photo).ellipse((195, 79, 231, 115), fill="#e4ff6e")
+    panel = detail(photo, 9, example=True)
+    im.paste(panel, (L["detail"][0], L["detail"][1] - 64))
+    values = [
+        ["0.8", "−5", "10", "1.0", "7–9"],
+        ["0.9", "−9", "11", "1.3", "8–10"],
+        ["1.0", "+3", "12", "1.6", "9–11"],
+        ["1.1", "−7", "13", "1.9", "9–11"],
+        ["1.2", "+6", "14", "1.0", "8–10"],
+        ["0.8", "+9", "15", "2.0", ""],
+    ] + [[""] * 5 for _ in range(4)]
+    im.paste(axis([{}] * 10, 0, 5, values), L["table"][:2])
+    return im

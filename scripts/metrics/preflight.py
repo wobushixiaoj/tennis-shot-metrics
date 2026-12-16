@@ -39,7 +39,7 @@ def probe(video=None, work_dir=None, independent=False):
             "assets/layout.json",
             "assets/FONT.md",
             "assets/OFL.txt",
-            "assets/RallyDisplaySC-Bold.otf",
+            "scripts/shot.py",
             "scripts/calibrate.py",
             "scripts/measure.py",
             "scripts/pose.py",
@@ -54,6 +54,8 @@ def probe(video=None, work_dir=None, independent=False):
         files.extend(
             "scripts/metrics/" + module + ".py"
             for module in (
+                "__init__",
+                "preflight",
                 "coverage",
                 "editorial",
                 "plan",
@@ -74,7 +76,7 @@ def probe(video=None, work_dir=None, independent=False):
             raise RuntimeError(
                 "安装目录不完整，请核对分发时是否过滤了文件。缺少 " + "、".join(missing)
             )
-        return "核心程序、说明、字库和许可存在。未校验签名"
+        return "核心程序、母版、说明和许可存在。未校验签名"
 
     def dependencies():
         packages = ("numpy", "PIL.Image", "cv2", "imageio_ffmpeg")
@@ -118,7 +120,9 @@ def probe(video=None, work_dir=None, independent=False):
             face = data[k]
             return f"{face['family']} {face['weight']} (#{face['index']})"
 
-        origin = "自定义" if data["custom"] else "随包"
+        origin = {"custom": "自定义", "bundled": "随包", "system": "系统替代"}[
+            data["source"]
+        ]
         return f"{origin} {label('chinese')}，拍号与球深 {label('numbers')}"
 
     def sample():
@@ -188,12 +192,28 @@ def probe(video=None, work_dir=None, independent=False):
                 browser.close()
         return f"{info['browser']}，本地测试片实播 {info['frames']} 帧，含音轨"
 
+    guide = {}
+
     def reference():
         from shot import layout_reference
 
         path = layout_reference(independent)
         if path is None:
-            raise ValueError("无可用样图，按母版执行并说明")
+            from metrics.render import layout_example
+
+            image = layout_example()
+            folder = Path(tempfile.mkdtemp(dir=parent, prefix="tennis-layout-"))
+            path = folder / "layout-reference.png"
+            image.save(path)
+            guide["source"] = "generated"
+        else:
+            guide["source"] = (
+                "bundled"
+                if path
+                == Path(__file__).resolve().parents[2] / "assets/layout-reference.png"
+                else "custom"
+            )
+        guide["path"] = str(path.resolve())
         return path
 
     parent = Path(work_dir or tempfile.gettempdir()).resolve()
@@ -220,6 +240,7 @@ def probe(video=None, work_dir=None, independent=False):
     return dict(
         runtime_ready=ready,
         optional_modules=candidates,
+        layout_reference=guide or None,
         checks=results,
         agent_checks=[
             "打开原片连续帧及局部裁图，分清主体、拍框和同一颗球。无法看图时不可作动作判断。",
@@ -248,6 +269,8 @@ def run_doctor(args):
         for item in result["checks"]:
             mark = "通过" if item["status"] == "ok" else "待处理"
             print(f"[{item['need']}·{mark}] {item['name']} {item['detail']}")
+        if (result["layout_reference"] or {}).get("source") == "generated":
+            print("排版参考为本地生成的示意图，不含原片或实测数据。")
         print(*result["tools"], sep="\n")
         for item in result["agent_checks"]:
             print("[Agent 待核对]", item)

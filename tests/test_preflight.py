@@ -56,4 +56,5 @@ class Doctor(unittest.TestCase):
         problem = next(r for r in report["checks"] if r["name"] == "安装目录")
         self.assertEqual(problem["status"], "error")
         self.assertIn("scripts/metrics/torso.py", problem["detail"])
-        self.assertIn("assets/RallyDisplaySC-Bold.otf", problem["detail"])
+        self.assertNotIn("assets/RallyDisplaySC-Bold.otf", problem["detail"])
+        self.assertIn("assets/layout.json", problem["detail"])

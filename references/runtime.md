@@ -1,6 +1,12 @@
 # 本地执行
 
-先核对[素材和运行权限](privacy.md)。使用 Python 3.11 或 3.12，在技能根目录执行。先复用可用环境。需要新环境时，建在技能目录外的可写位置，确保原片与任务输出也在目录外。依赖含 FFmpeg 二进制查找器。默认使用[随包 Noto Sans CJK SC Bold 子集](../assets/FONT.md)，标题 42、判断 46、正文 41 px。doctor 报告实际字形和字重，layout.json 记录本次解析结果。缺生僻字时用 `TENNIS_FONT` 指向本机完整简体粗体，例如 Noto Sans CJK SC Bold。TTC 用 `TENNIS_FONT_INDEX` 指定字形索引，可选 `TENNIS_DIGITS` 设窄体数字字体。拍号和球深优先用本机 DIN Condensed Bold，没有时用随包字形。字体、模型和样本不从作者电脑读取。
+先核对[素材和运行权限](privacy.md)。使用 Python 3.11 或 3.12，在技能根目录执行。先复用可用环境。需要新环境时，建在技能目录外的可写位置，确保原片与任务输出也在目录外。依赖含 FFmpeg 二进制查找器。
+
+**字体**　完整版默认使用[随包简体粗体](../assets/FONT.md)。精简包或字库不可读时，依次尝试常见位置的 Noto Sans CJK SC、思源黑体及设备自带的中文字体，例如微软雅黑粗体、苹方或黑体。不会下载字库。doctor 预检中文与符号并报告字体来源、字形和字重，成片目录的 layout.json 保留实际选择。标题 42、判断 46、正文 41 px。拍号和球深优先使用本机 DIN Condensed Bold，没有时用同一中文字体。
+
+找不到可用字体、缺生僻字或需统一外观时，用 `TENNIS_FONT` 指定有权使用的完整简体中文粗体文件，TTC 可加 `TENNIS_FONT_INDEX` 指定从 0 开始的字形索引。可选 `TENNIS_DIGITS` 设窄体数字字体。显式指定优先，路径或索引错误要修正后再运行。全部命令沿用相同环境。
+
+**排版参考**　打开 doctor 给出的路径。没有有效样图时，程序按母版在 `--work-dir` 指向的目录下新建 `tennis-layout-*` 文件夹并生成 PNG，未指定时使用系统临时目录。JSON 中的 `layout_reference` 提供来源和路径。图中只有绘制的示意内容，未使用原片，验收完可清理该文件夹。无需把图片写回技能目录。
 
 ```sh
 VENV="$HOME/.venvs/tennis-shot-metrics"
@@ -16,7 +22,7 @@ python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 
 ## 独立测试与复用
 
-- **独立测试**。另开空白会话和干净工作目录，原片与技能可各在一个目录。不要读取旧项目和历史任务。将开头两条预检与取证命令分别换为 `python scripts/shot.py doctor "$VIDEO" --independent --work-dir "$(dirname "$RUN")"` 和 `python scripts/shot.py inspect "$VIDEO" "$RUN" --independent`。只看包内样图。后续 check、recover、preview、deliver 也附加 `--independent`，防止选错日常或历史计划。先完成本次评估，封存产物后再与旧答案比较。
+- **独立测试**。另开空白会话和干净工作目录，原片与技能可各在一个目录。不要读取旧项目和历史任务。将开头两条预检与取证命令分别换为 `python scripts/shot.py doctor "$VIDEO" --independent --work-dir "$(dirname "$RUN")"` 和 `python scripts/shot.py inspect "$VIDEO" "$RUN" --independent`。只看包内或预检在本地生成的示意图，忽略外部样图。后续 check、recover、preview、deliver 也附加 `--independent`，防止选错日常或历史计划。先完成本次评估，封存产物后再与旧答案比较。
 - **日常制作**。只从原片开始就使用默认命令。若明确复用已有同片证据，改用 `inspect "$VIDEO" "$RUN" --reuse "$PRIOR/evidence.json"`。工具核对源身份，保留旧计划快照，清空有效拍原点评和高亮选择。逐拍重新核实关系，重算的项目在对应拍写 `recalculated`，如 `{"face":"重新标出框沿，复算相邻曝光"}`。不可把旧计划直接覆盖到新任务上。
 - 新任务保留 `run.json` 和计划内的 `run`。交付中的 `origins.json`、逐拍表及审计记录区分运行方式。日常复用按同一触球帧对比事件、轨迹和各项记录。改过的记录仅说明本次有改动，复算由 Agent 声明方法。旧计划不带运行记录，按历史来源处理。这些检查能发现换错文件，不能证明 Agent 没看过其他资料。
 

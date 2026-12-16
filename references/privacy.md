@@ -5,6 +5,7 @@
 | 场景 | 所需访问与用途 | 范围 |
 |---|---|---|
 | 本地复盘 | 读取指定片段及其中的声音、技能文件和用户选定的本地资源。执行 Python、FFmpeg，写入新的本地任务目录和临时目录 | 原片只读。无需摄像头、麦克风、通讯录、账号口令、其他相册、管理员权限或后台常驻。明确要求复用时才读指定旧任务 |
+| 字体与样图 | 使用包内字体或读取常见字体目录中的指定文件及用户配置的本地字体。没有参考图时在工作目录或系统临时目录生成一张示意图 | 不扫描个人文件，不下载或复制系统字库。示意图不含用户素材，可在验收后删除 |
 | 播放验收 | Playwright 使用临时浏览器环境打开本地播放器，检查图像、音轨和交互 | 复盘页离线运行。无需登录，也不复用个人浏览器资料 |
 | 安装依赖 | 仅在环境缺失且已有安装与联网授权时，从配置的软件源安装 requirements.txt，按需获取 Playwright 浏览器 | 包管理器会连接软件源或下载站点。不要运行来路不明的远程脚本或更改全局安全设置 |
 | 可选姿态 | 仅在需要、已授权并符合来源条款时安装 MediaPipe、从 Google 官方存储下载指定姿态模型并校验摘要 | 优先使用已有本地能力。离线可核对原图及二维轴线，不能确认的转幅不填。模型和运行库不随包分发 |
@@ -19,6 +20,6 @@
 
 ## 依赖和权利说明
 
-包内的 [Rally Display SC Bold](../assets/FONT.md) 为 Noto Sans CJK SC Bold 子集，保留[字体许可](../assets/OFL.txt)。许可仅适用于相应字体。数字字形可选本机已许可字体。默认用包内示意图，显式设置 TENNIS_LAYOUT_REFERENCE 时日常任务可读取指定的本地 PNG，独立测试忽略它。
+完整版的 [Rally Display SC Bold](../assets/FONT.md) 为 Noto Sans CJK SC Bold 子集，保留[字体许可](../assets/OFL.txt)。许可仅适用于相应字体。精简包不分发字库。中文和数字只使用有权用于当前用途的本地字体。默认用包内或本地生成的示意图，显式设置 TENNIS_LAYOUT_REFERENCE 时日常任务可读取指定的本地 PNG，独立测试忽略它。
 
 Python 依赖见[清单](../requirements.txt)。[NumPy](https://numpy.org/)、[Pillow](https://python-pillow.org/)、[OpenCV](https://opencv.org/)、[imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg)、[FFmpeg](https://ffmpeg.org/legal.html)、[Playwright](https://playwright.dev/python/)、浏览器及可选的 [MediaPipe 与姿态模型](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) 分别适用其版本及来源条款。安装、使用及再分发前核对实际版本和用途。未取得模型或服务授权时不使用它。不要将第三方二进制、权重、系统字体、私人样片或账户资料放入技能目录。
