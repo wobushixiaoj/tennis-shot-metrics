@@ -181,3 +181,29 @@ class Torso(unittest.TestCase):
                 check_glyphs("🧬")
         self.assertEqual(display("clearance", 0.04), "<0.1")
         self.assertEqual(display("clearance", 0), "0.0")
+
+    def test_turns_use_source_clock_even_when_output_drops_samples(self):
+        from metrics.plan import LAYOUT
+
+        p, s = body()
+        p["source"]["fps"] = 59.94
+        for f, a, b, c, d in s["turn_xz"]:
+            angle = math.radians((f - 21) * 4)
+            d[:] = [0.24 * math.cos(angle), -0.24 * math.sin(angle)]
+        seen = set()
+        for speed, fps in [(1.1, 30), (1.0, 30), (1.2, 24), (1.0, 60)]:
+            with patch.dict(LAYOUT, speed=speed, fps=fps):
+                rows = list(audit_axes(p, s))
+                v = paired_change(rows, "late")
+                self.assertEqual(set(v), {"first", "last", "shoulders", "hips"})
+                self.assertLessEqual(v["last"], 34)
+                self.assertGreaterEqual(v["first"], 21)
+                seen.add(tuple(sorted(v.items())))
+        self.assertEqual(len(seen), 1)
+        # Cropping affects what is visible and must still trigger a visual check.
+        p["camera"] = [[0, 300, 0, 300]]
+        rows = list(audit_axes(p, s))
+        self.assertFalse(any(r["visible"] for r in rows))
+        self.assertEqual(paired_change(rows, "late"), v)
+        s.pop("turn_xz")
+        self.assertIsNone(paired_change(list(audit_axes(p, s)), "late"))

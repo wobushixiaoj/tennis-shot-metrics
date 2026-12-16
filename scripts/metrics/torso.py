@@ -10,13 +10,13 @@ from .motion_ribbon import COPPER, JADE
 AXES = {"shoulders": (5, 6), "hips": (11, 12)}
 
 
-def axis(q, key, project):
+def axis(q, key, project, bounds=None):
     """Both ends must be visible and separated in the exported view."""
     a, b = AXES[key]
     if q is None or q[a] is None or q[b] is None:
         return None
     ends = project([q[a], q[b]])
-    w, h = LAYOUT["main"][2:]
+    w, h = bounds or LAYOUT["main"][2:]
     if (ends < 0).any() or (ends >= [w, h]).any():
         return None
     span = ends[1] - ends[0]
@@ -34,10 +34,10 @@ def adjacent(a, b):
     )
 
 
-def history(samples, k, step, key, project, fps):
+def history(samples, k, step, key, project, fps, bounds=None):
     seq = []
     for frame in range(k, k - round(0.24 * fps) - 1, -step):
-        ends = axis(samples.get(frame), key, project)
+        ends = axis(samples.get(frame), key, project, bounds)
         if ends is None or (seq and not adjacent(seq[-1], ends)):
             break
         seq.append(ends)
@@ -69,6 +69,47 @@ def paint(pic, seq, key, *, emphasis=False, estimate=None):
         cv2.circle(pic, pixel(point), 3 if emphasis else 2, color[2], -1, cv2.LINE_AA)
 
 
+def source_turns(info, samples, xz, step, spans):
+    """Choose representative estimates on the native clock before output sampling.
+
+    Require support at neighbouring native samples. A visible arc in a single
+    encoded frame is neither necessary nor sufficient for a measurement.
+    """
+    if not xz:
+        return {}
+    lo, hi = spans["early"][0], spans["late"][1]
+    bounds = (info["width"], info["height"])
+    observed = {k: q for k, q in samples.items() if lo <= k <= hi}
+    turns = {}
+    for key in AXES:
+        turns[key] = {}
+        for k in sorted(observed.keys() & xz.keys()):
+            seq = history(observed, k, step, key, np.asarray, info["fps"], bounds)
+            value = sweep(seq, xz, k, step, key)
+            if value:
+                turns[key][k] = value
+    chosen = {}
+    for phase, (start, stop) in spans.items():
+        supported = {}
+        for key, readings in turns.items():
+            supported[key] = {
+                (v["first"], k): v
+                for k, v in readings.items()
+                if start <= k <= stop
+                and any(
+                    j in readings and start <= j <= stop for j in (k - step, k + step)
+                )
+            }
+        active = [set(windows) for windows in supported.values() if windows]
+        overlap = sorted(set.intersection(*active)) if active else []
+        if overlap:
+            window = overlap[len(overlap) // 2]
+            for key in AXES:
+                if window in supported[key]:
+                    chosen[phase, key] = supported[key][window]
+    return chosen
+
+
 def audit_axes(plan, s):
     """Evaluate cues at output exposure times, not just the raw sample count."""
     fps = plan["source"]["fps"]
@@ -81,6 +122,7 @@ def audit_axes(plan, s):
     cut = min(hi, max((lo + hi) // 2 + 1, hi - round(0.36 * fps)))
     spans = {"early": (lo, max(lo, cut - 1)), "late": (cut, hi)}
     xz = {f: v for f, *v in s.get("turn_xz", [])}
+    chosen = source_turns(plan["source"], samples, xz, step, spans)
     by_phase = {phase: {} for phase in spans}
     for key in AXES:
         seen = {name: [] for name in spans}
@@ -122,21 +164,7 @@ def audit_axes(plan, s):
         for phase, items in seen.items():
             by_phase[phase][key] = items
     for phase, window in spans.items():
-        # A shared source interval lets the viewer compare the two axes.
-        bands = by_phase[phase]
-
-        def interval(item):
-            v = item.get("turn_estimate")
-            return (v["first"], v["last"]) if v else None
-
-        overlap = sorted(
-            set(map(interval, bands["shoulders"])).intersection(
-                map(interval, bands["hips"])
-            )
-            - {None}
-        )
-        same = overlap[len(overlap) // 2] if overlap else None
-        for key, items in bands.items():
+        for key, items in by_phase[phase].items():
             longest = run = 0
             previous = None
             for pt in items:
@@ -144,9 +172,7 @@ def audit_axes(plan, s):
                 longest = max(longest, run)
                 previous = pt["output"] + 1
             ink = [item for item in items if "turn_estimate" in item]
-            candidates = (
-                [v for v in ink if interval(v) == same] if same else ink
-            ) or items
+            candidates = ink or items
             yield dict(
                 key=key,
                 phase=phase,
@@ -154,6 +180,7 @@ def audit_axes(plan, s):
                 visible=len(items),
                 longest=longest,
                 arc_frames=len(ink),
+                source_turn=chosen.get((phase, key)),
                 example=candidates[len(candidates) // 2] if candidates else None,
             )
 
@@ -235,9 +262,15 @@ def paired_change(rows, phase):
     """Use the same source interval for both magnitudes, never independent peaks."""
     values = {}
     for row in rows:
-        if row["phase"] != phase or row["arc_frames"] < 2 or row["longest"] < 3:
+        if row["phase"] != phase:
             continue
-        item = (row.get("example") or {}).get("turn_estimate")
+        if "source_turn" in row:
+            item = row["source_turn"]
+        else:
+            # Historical, already sampled review files do not have native estimates.
+            if row["arc_frames"] < 2 or row["longest"] < 3:
+                continue
+            item = (row.get("example") or {}).get("turn_estimate")
         if item:
             values[row["key"]] = item
     windows = {(v["first"], v["last"]) for v in values.values()}
