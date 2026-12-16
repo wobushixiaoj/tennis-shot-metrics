@@ -1,6 +1,6 @@
 # 本地执行
 
-使用 Python 3.11 或 3.12，在技能根目录执行。先复用可用环境。需要新环境时，建在技能目录外的可写位置，确保原片与任务输出也在目录外。依赖含 FFmpeg 二进制查找器。默认使用[随包 Noto Sans CJK SC Bold 子集](../assets/FONT.md)，标题 42、判断 46、正文 41 px。doctor 报告实际字形和字重，layout.json 记录本次解析结果。缺生僻字时用 `TENNIS_FONT` 指向本机完整简体粗体，例如 Noto Sans CJK SC Bold。TTC 用 `TENNIS_FONT_INDEX` 指定字形索引，可选 `TENNIS_DIGITS` 设窄体数字字体。拍号和球深优先用本机 DIN Condensed Bold，没有时用随包字形。字体、模型和样本不从作者电脑读取。
+先核对[素材和运行权限](privacy.md)。使用 Python 3.11 或 3.12，在技能根目录执行。先复用可用环境。需要新环境时，建在技能目录外的可写位置，确保原片与任务输出也在目录外。依赖含 FFmpeg 二进制查找器。默认使用[随包 Noto Sans CJK SC Bold 子集](../assets/FONT.md)，标题 42、判断 46、正文 41 px。doctor 报告实际字形和字重，layout.json 记录本次解析结果。缺生僻字时用 `TENNIS_FONT` 指向本机完整简体粗体，例如 Noto Sans CJK SC Bold。TTC 用 `TENNIS_FONT_INDEX` 指定字形索引，可选 `TENNIS_DIGITS` 设窄体数字字体。拍号和球深优先用本机 DIN Condensed Bold，没有时用随包字形。字体、模型和样本不从作者电脑读取。
 
 ```sh
 VENV="$HOME/.venvs/tennis-shot-metrics"
@@ -26,32 +26,28 @@ python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 - 必需项失败会返回非零。缺运行库先安装本目录的依赖。浏览器依次尝试 Chrome、Edge、Playwright Chromium。缺少浏览器时运行 `python -m playwright install chromium` 并复查。若浏览器缺编解码支持，换用能播放测试片的浏览器。实播使用本地文件，不依赖远程服务。
 - `runtime_ready` 仅表示已测试的环境项。结合片长检查可用空间。工具列表区分技能内置计算和 Agent 待办，只查当前 Python 环境里是否能找到 MediaPipe 和 Ultralytics 的模块名。不会下载权重或推断它们能跟踪网球。可用的其他工具同样可以使用，须在本片确认效果。实际打开 `source.jpg` 和相邻帧局部，核对同一拍的帧序、目标与场线。有查看原图的能力但个别部位模糊时，只影响相应证据。试播也不能代替本片的最终验收。
 
-## 排版参考的来源
-
-`doctor` 优先返回 `~/.local/share/tennis-shot-metrics/layout-reference.png` 的本地成片截图。没有该图、格式不符或尺寸与母版不一致时，返回[目录内的示意图](../assets/layout-reference.png)。两张图都只供 Agent 看，程序不会把它们合入视频。上传技能目录时只包含合成示意图。调整母版后也要复核参考图是否仍适用。
-
 ## Agent 填写 plan.json
 
 保留自动生成的 `source`。裁剪按 [母版](../assets/layout.json) 的主景宽高比进行。`camera` 是有序的 `[原帧,左,上,宽]`，坐标均来自解码原图。优先固定，必要时少量平滑移动。保留原片时钟。对照片头、中间、片尾多拍的触球原帧与现场击球声起点。只有本片存在一致偏移时，在计划顶层加 `audio_alignment`，`lag_seconds` 为原速下声音比画面晚的秒数（声音早则为负），`basis` 写出对应帧和测量依据。换片清除，禁止按最响的单个峰值一律平移。
 
 ### 给数值绑定场地尺度
 
-`camera` 只控制取景。为要展示的物理量单独记录计划顶层 `camera_calibration`，用[几何计算工具](shot-evidence.md)的 `camera` 对象即可。数值拍面、击球高、出球仰角、球高需要本机位的 `K`、`R`（各 3×3）和 `t`（三元素）。仅测球深或标出地面落区时，也可只提供 `ground_homography`（3×3，从图像到以米计的地面坐标）。记录观测来源，保留独立检验点和误差。工具检查矩阵形式和退化情形，不能证明参数正确。缺少标定先补。求不出可信尺度就撤下相关数字、依赖这些数字的文案和落区，保留确实可辨的方向及原帧。
+`camera` 只控制取景。为要展示的物理量单独记录计划顶层 `camera_calibration`，按[场地标定](measurement.md)用 scripts/calibrate.py 计算，保留独立检验点。数值拍面、击球高、出球仰角、球高需要本机位的 `K`、`R`（各 3×3）和 `t`（三元素）。仅测球深或标出地面落区时，也可只提供 `ground_homography`（3×3，从图像到以米计的地面坐标）。记录观测来源，保留独立检验点和误差。工具检查矩阵形式和退化情形，不能证明参数正确。缺少标定先补。求不出可信尺度就撤下相关数字、依赖这些数字的文案和落区，保留确实可辨的方向及原帧。
 
-首次处理原片，先用局部连续帧标记同一球和近端球员。可用 OpenCV 对已确认的场线交点求地面映射，有内参和足够空间参照时再估计相机位姿。用没参加拟合的标志点核对投影。轨迹优先用逐帧可辨的关节、拍框和球心，短窗可结合局部运动与颜色对照，检查前后背景排除散球。所有局部坐标要加回裁框偏移并还原缩放。临时脚本、标记与测量结果放在本次任务目录，无需作者的其他项目。
+首次处理原片，先用局部连续帧标记同一球和近端球员。轨迹优先用逐帧可辨的关节、拍框和球心，短窗可结合局部运动与颜色对照，检查前后背景排除散球。所有局部坐标要加回裁框偏移并还原缩放。临时脚本、标记与测量结果放在本次任务目录，无需作者的其他项目。
 
 ### 逐拍字段
 
 以下为 `shots` 数组每项的字段。
 
-- `stroke` 逐拍填写。例如 `{"kind":"backhand","hand":"right","grip":"two_handed","style":"drive","basis":"前挥至触球附近两手仍握柄，拍从本人左侧向前。补入本拍帧号"}`。根据[取证方法](shot-evidence.md)用本拍证据替换示例。旧计划全部缺少该字段时保留原渲染方式，逐拍表注明未记录。
+- `stroke` 逐拍填写。例如 `{"kind":"backhand","hand":"right","grip":"two_handed","style":"drive","basis":"前挥至触球附近两手仍握柄，拍从本人左侧向前。补入本拍帧号"}`。根据[取证方法](evidence.md)用本拍证据替换示例。旧计划全部缺少该字段时保留原渲染方式，逐拍表注明未记录。
   - `kind` 选 `forehand`、`backhand`。确认是落地球但分不清正反手用 `groundstroke`。本人发球、截击、高压分别记 `serve`、`volley`、`overhead`，先在脚本中单列这些拍次。含此类动作的整段计划无法通过四事件复盘检查。
   - `hand` 为球员惯用持拍手 `left` 或 `right`，`grip` 为击球时 `one_handed` 或 `two_handed`，`style` 为 `drive` 或 `slice`。三项可独立填 `unknown`，在 `basis` 中写清帧号、可见依据或不确定原因。仅落地看不清时仍须补查事件。
-- `events` 四个键为 opponent_contact、preparation、bounce、player_contact，每个值含 `frame`、`interval: [最早帧,最晚帧]`、`basis`。写清看到了什么，允许附本地证据路径。缺证据先补查。每拍文字事实放入 `observation`。按[准备与引拍的区别](shot-evidence.md#四事件和五项读数分开核对)选择 preparation，标明最早针对本次来球的可见变化和后续依据，另记引拍的开始区间。
+- `events` 四个键为 opponent_contact、preparation、bounce、player_contact，每个值含 `frame`、`interval: [最早帧,最晚帧]`、`basis`。写清看到了什么，允许附本地证据路径。缺证据先补查。每拍文字事实放入 `observation`。按[准备与引拍的区别](evidence.md#四事件和五项读数分开核对)选择 preparation，标明最早针对本次来球的可见变化和后续依据，另记引拍的开始区间。
 - `photo` 记录触球区间内的 `frame`、特写裁框的 `center: [x,y]` 和 `width`。同时容纳球和拍框。可辨框沿时附 `rim: [[上端x,y],[下端x,y],水平宽度]`。右侧角度图由独立的拍面数据驱动。
 - `crossing` 用 `frame,ball,tape,basis` 绑定过网原帧、球心和同处网带顶的位置。回球首跳 `landing` 用 `frame,ball,from,court,basis`，其中 `from` 为确认后揭示帧，`court` 为横向距中线和纵向距网的米数。像素点均为 [x,y]。不能确认时使用 null，未标定位置可省 court。
-- `metrics` 中 height、face、launch、clearance、depth 各自填 `{"value": 数值, "from": 能展示的首帧, "basis": "来源帧、参照和取值方法"}` 或 `{"missing": "补查后仍缺的依据"}`。单位依母版。数值拍面必须用 `sample_frame` 绑定同一拍的 `photo.frame`。近直无法分正负可用字符串 `near`。球深可用两端递增的米数数组。首跳与球深同帧揭示。读数来自估计，按[取证方法](shot-evidence.md)核对。
-- 数字拍面在 `metrics.face.window` 存 [face_window](shot-evidence.md) 的原始标点数组，至少含触球中心 t−1、t、t+1 三帧和所选特写。邻帧被遮挡时可写 `{"frame":123,"missing":"具体遮挡"}`，至少两帧标点且所选帧必须可测。检查会重算框沿扰动，所选帧跨零不能填带符号数字。相邻帧方向不同或使用偏移帧会单列。仅能判近直或补证后仍不可测时，按下文记录 recheck，不造标点。
+- `metrics` 中 height、face、launch、clearance、depth 各自填 `{"value": 数值, "from": 能展示的首帧, "basis": "来源帧、参照和取值方法"}` 或 `{"missing": "补查后仍缺的依据"}`。单位依母版。数值拍面必须用 `sample_frame` 绑定同一拍的 `photo.frame`。近直无法分正负可用字符串 `near`。球深可用两端递增的米数数组。首跳与球深同帧揭示。读数来自估计，按[取证方法](measurement.md)核对。
+- 数字拍面在 `metrics.face.window` 存 [face_window](measurement.md) 的原始标点数组，至少含触球中心 t−1、t、t+1 三帧和所选特写。邻帧被遮挡时可写 `{"frame":123,"missing":"具体遮挡"}`，至少两帧标点且所选帧必须可测。检查会重算框沿扰动，所选帧跨零不能填带符号数字。相邻帧方向不同或使用偏移帧会单列。仅能判近直或补证后仍不可测时，按下文记录 recheck，不造标点。
 - `note` 填 `lines`、`from`、`uses`。第一行给判断，后面至多两行补充。第一行约 11 个汉字，后两行各约 12 字，以实测宽度为准。uses 列全部引用指标，from 是全文证据齐备的帧，不能提前。要早出首行，另填 `lead_from` 和 `lead_uses`，后者只含首行引用的指标并须在 uses 中，纯动作可用空数组。首行原位保留，结果出现后再补全。首行也要等动作可见，不可提前说出球路、落点。最后一次确为非评估收尾才设 `coda: true`、`coda_reason`，同样保留四事件及有依据的回看文字。
 - `tracks` 的 arm、leg 各为 `[帧,近端x,y,远端x,y]` 数组，分别记录持拍前臂、支撑小腿。双手击球时可在 other_arm 独立记录另一前臂，不得复制主臂。COCO 左肩肘腕索引为 5、7、9，右侧为 6、8、10。单手时只连已确认的持拍侧，双手时按可见性分别连线，任一侧遮挡就断开该段。racket 和 ball 各为 `[帧,x,y]` 数组，分别是拍心和本人离拍后的目标球。没有观测就断开。按[肩髋取证](#肩髋取证)填写 `pose`，每行 `[帧,COCO顺序的17个关节点]`，不可见点填 null。身体数据默认每帧采样，实际降采样时用 `body_stride` 指明步长。只有连续可辨位置才有短弧。禁止用腕点填拍心或球心。
 
@@ -75,7 +71,7 @@ curl -fLsS https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_
 1. 实看 `body/pose-XX.jpg` 并检查转回、最窄肩线、触球前后和异常跳变的原图。模型置信度不证明关节可见。将 `candidates.json` 的 source、run、shot 和 contact 与本次逐拍计划匹配后，把已核对的每拍 `pose` 和 `turn_xz` 写到同名字段，记录 `turn_basis` 的模型、帧段和核对方法。候选按原片每帧采样，使用 `body_stride: 1`。不可见点在两组数据里都填 null。严禁按其他人、上一拍或外部样例补点。
 2. `pose` 使用 COCO 17 点。至少检查左肩、右肩、左髋、右髋的 5、6、11、12 号点。可用原帧直接取这四点，其余未知点填 null。`turn_xz` 仅供有空间估计的模型，每行 `[帧,左肩XZ,右肩XZ,左髋XZ,右髋XZ]`，每点为以米计的模型坐标 [向右,向远]。绝不能将二维图像的 y 当作 z。没有空间依据就省略 turn_xz，注明只能看到轴线。
 3. `check` 在准备至触球的较早段和最后一段分别检查两轴。分段只用于抽检，不是技术阶段或动作标准。每轴每段在输出时钟上至少连续可见三帧才免补查。裁出画面、两端重叠、发生换侧或间断会影响可见性。遇缺口打开 `recover` 的 torso 图并用 `sheet --crop` 放大。确实不可恢复时在 `track_recheck.shoulders` 或 `track_recheck.hips` 写 frames 和 method，同一轴的记录须覆盖各缺口窗口，每段至少两帧，只有一帧时记录该帧。写明遮挡或工具限制，不能仅以未安装工具代替复查。
-4. 轴线和转幅分开审。主景轴线取原图两端。短弧取最近至多 0.24 源秒连续姿态在 XZ 平面的方向变化，端点用短窗中位数，过小、突跳、缺帧、左右不符或重叠时不画。角度变化不足 11° 不画弧，仅用于抑制闪动。顶栏只在本拍触球后显示，肩髋只配对同一时间段。只有一个部位支持时，另一项显示短横线。查 `review.json` 的 turn 和逐拍表定位实际时间，axes 的 tilt_deg 只表示画面倾斜。出现反向跳动先回查，必要时清除对应空间估计。若只有轴线或缺少部分转幅，交付时单列说明。
+4. 轴线和转幅分开审。转幅在原片时钟选取，各部位的窗口终点需要相邻原片采样支持，同一阶段优先取两轴共有时窗的中间一个。两轴都可测却无公共区间时不并列。检查输出帧可见性只决定是否补查画面，不能改变读数。主景轴线取原图两端。短弧取最近至多 0.24 源秒连续姿态在 XZ 平面的方向变化，端点用短窗中位数，过小、突跳、缺帧、左右不符或重叠时不画。短时变化小于 11° 不作可报告转幅，不画弧，不能解释为没转。顶栏只在本拍触球后显示，肩髋只配对同一时间段。只有一个部位支持时，另一项显示短横线。查 `review.json` 的 axes.source_turn 和 turn 和逐拍表定位实际时间，axes 的 tilt_deg 只表示画面倾斜。出现反向跳动先回查，必要时清除对应空间估计。若只有轴线或缺少部分转幅，交付时单列说明。
 
 ### 对齐点评和画面
 
@@ -102,7 +98,7 @@ curl -fLsS https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_
 ## 同一请求中完成的步骤
 
 1. 执行 `python scripts/shot.py check "$VIDEO" "$RUN/plan.json"`。核对四事件、逐拍拍型和五项覆盖。先看每一列真正缺了什么。数值、区间、仅定性和缺测分开，二跳等收尾单列。检查原片、主体、标记和球的关联，补足能看清的 arm、leg、racket、ball 轨迹，别把空轨迹当作视觉验收通过。
-2. 如有缺测、仅定性或缺轨迹，执行 `python scripts/shot.py recover "$VIDEO" "$RUN/plan.json" "$RUN/recovery"`。实际打开 `coverage.json` 对应的局部原帧。按[取证方法](shot-evidence.md)查场线、测拍框和球点，必要时用 `sheet` 扩大或加密。补查后修改计划，重新 `check`。
+2. 如有缺测、仅定性或缺轨迹，执行 `python scripts/shot.py recover "$VIDEO" "$RUN/plan.json" "$RUN/recovery"`。实际打开 `coverage.json` 对应的局部原帧。按[取证方法](measurement.md)查场线、测拍框和球点，必要时用 `sheet` 扩大或加密。补查后修改计划，重新 `check`。
 3. 自行执行 `python scripts/shot.py preview "$VIDEO" "$RUN/plan.json" "$RUN/preview"`。可附 `--frames` 查看指定原帧。检查后直接继续下一步。缺项未复查时先补证，不能改用低层渲染绕过。
 4. 默认执行 `python scripts/shot.py deliver "$VIDEO" "$RUN/plan.json" "$RUN/final"`。同一计划产出代表图、`review.mp4`、`index.html`、`shots.md`、`shots.csv`、证据计划和覆盖记录，自动验证最终本地播放器的首中尾、倍速、错误重试、离开返回和完整播放。每次导出使用新目录。成片按统一倍率处理现场声，末尾静音留读。个人原片与证据不随技能分享。
 5. Agent 实看 `player-start.png`、`player-middle.png`、`player-end.png`，核对画面与动作时机、音画同步和阅读。检查 `audit.json` 中的成片身份、实播和丢帧。播放未通过时修复环境并执行 `python scripts/shot.py verify "$RUN/final"`，不要为浏览器错误重剪。低层 `render` 只编码，不做浏览器验收。预览、检查和 `pending` 均不能作为已验收成片。

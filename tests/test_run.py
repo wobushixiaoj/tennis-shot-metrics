@@ -33,10 +33,11 @@ class EvidenceSource(unittest.TestCase):
                 private = root / ".local/share/tennis-shot-metrics/layout-reference.png"
                 private.parent.mkdir(parents=True)
                 private.write_bytes((ROOT / "assets/layout-reference.png").read_bytes())
-                self.assertEqual(layout_reference(), private)
-                self.assertEqual(
-                    layout_reference(True), ROOT / "assets/layout-reference.png"
-                )
+                with patch.dict("os.environ", TENNIS_LAYOUT_REFERENCE=str(private)):
+                    self.assertEqual(layout_reference(), private)
+                    self.assertEqual(
+                        layout_reference(True), ROOT / "assets/layout-reference.png"
+                    )
 
     def test_coda_has_no_false_missing_cells(self):
         p = sample(2)

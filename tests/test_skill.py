@@ -1,6 +1,6 @@
 """Synthetic inputs exercise the package without personal footage, pose caches or model weights."""
 
-import unittest, tempfile, sys, subprocess
+import os, unittest, tempfile, sys, subprocess
 from pathlib import Path
 from unittest.mock import patch
 import numpy as np
@@ -239,7 +239,11 @@ class Review(unittest.TestCase):
             local.write_bytes(b"unreadable")
             self.assertEqual(layout_reference(), packaged)
             local.write_bytes(packaged.read_bytes())
-            self.assertEqual(layout_reference(), local)
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(layout_reference(), packaged)
+            with patch.dict(os.environ, TENNIS_LAYOUT_REFERENCE=str(local)):
+                self.assertEqual(layout_reference(), local)
+                self.assertEqual(layout_reference(independent=True), packaged)
             with patch("shot.ROOT", Path(tmp) / "absent"):
                 local.unlink()
                 self.assertIsNone(layout_reference())

@@ -43,3 +43,17 @@ class Doctor(unittest.TestCase):
             self.assertFalse(result["runtime_ready"])
             self.assertIn("libx264", str(result["checks"]))
             self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_filtered_package_names_missing_assets(self):
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "metrics.preflight.__file__",
+            str(Path(tmp) / "scripts" / "metrics" / "preflight.py"),
+        ), patch(
+            "metrics.preflight.importlib.import_module",
+            side_effect=ImportError("missing"),
+        ):
+            report = probe(work_dir=tmp)
+        problem = next(r for r in report["checks"] if r["name"] == "安装目录")
+        self.assertEqual(problem["status"], "error")
+        self.assertIn("scripts/metrics/torso.py", problem["detail"])
+        self.assertIn("assets/RallyDisplaySC-Bold.otf", problem["detail"])

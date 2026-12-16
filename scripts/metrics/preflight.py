@@ -30,6 +30,52 @@ def probe(video=None, work_dir=None, independent=False):
                 raise OSError("任务目录读写失败")
         return f"{parent}，可用 {shutil.disk_usage(parent).free / 2**30:.2f} GiB"
 
+    def package():
+        root = Path(__file__).resolve().parents[2]
+        files = [
+            "requirements.txt",
+            "SKILL.md",
+            "README.md",
+            "assets/layout.json",
+            "assets/FONT.md",
+            "assets/OFL.txt",
+            "assets/RallyDisplaySC-Bold.otf",
+            "scripts/calibrate.py",
+            "scripts/measure.py",
+            "scripts/pose.py",
+            "references/coaching.md",
+            "references/measurement.md",
+            "references/runtime.md",
+            "references/evidence.md",
+            "references/presentation.md",
+            "references/examples.md",
+            "references/privacy.md",
+        ]
+        files.extend(
+            "scripts/metrics/" + module + ".py"
+            for module in (
+                "coverage",
+                "editorial",
+                "plan",
+                "playback",
+                "quality",
+                "render",
+                "run",
+                "torso",
+                "face_dial",
+                "landing_history",
+                "motion_ribbon",
+                "evidence_ink",
+                "stroke_evidence_clock",
+            )
+        )
+        missing = [f for f in files if not (root / f).is_file()]
+        if missing:
+            raise RuntimeError(
+                "安装目录不完整，请核对分发时是否过滤了文件。缺少 " + "、".join(missing)
+            )
+        return "核心程序、说明、字库和许可存在。未校验签名"
+
     def dependencies():
         packages = ("numpy", "PIL.Image", "cv2", "imageio_ffmpeg")
         failures = []
@@ -156,6 +202,7 @@ def probe(video=None, work_dir=None, independent=False):
         "必须",
         lambda: sys.version.split()[0] + "，支持范围 3.11 / 3.12，其他版本未验证",
     )
+    test("安装目录", "必须", package)
     storage = test("任务父目录", "必须", writable)
     if test("依赖", "必须", dependencies):
         test("几何计算", "必须", geometry)

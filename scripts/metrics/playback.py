@@ -20,7 +20,15 @@ def launch(browser):
 
 def exercise(browser, directory, audit):
     url = (directory / "index.html").as_uri()
-    page = browser.new_page(viewport={"width": 390, "height": 700})
+    page = browser.new_page(viewport={"width": 390, "height": 700}, offline=True)
+    page.route(
+        "**/*",
+        lambda route: (
+            route.continue_()
+            if route.request.url.startswith("file:")
+            else route.abort()
+        ),
+    )
     page.set_default_timeout(12000)
     video = page.locator("video")
     ready = "() => {const v=document.querySelector('video'); return v.readyState>=2 && !v.seeking}"

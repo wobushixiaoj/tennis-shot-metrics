@@ -1,6 +1,6 @@
 """Local agent tools. Use 'python scripts/shot.py --help'."""
 
-import argparse, csv, math, subprocess, sys, re, tempfile
+import argparse, csv, math, os, subprocess, sys, re, tempfile
 from pathlib import Path
 from metrics.preflight import run_doctor
 
@@ -42,9 +42,9 @@ if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
 
 def layout_reference(independent=False):
     """Select a viewing aid for the agent. No example is used by the compositor."""
-    local = Path.home() / ".local/share/tennis-shot-metrics/layout-reference.png"
+    custom = None if independent else os.environ.get("TENNIS_LAYOUT_REFERENCE")
     packaged = ROOT / "assets/layout-reference.png"
-    for candidate in ((packaged,) if independent else (local, packaged)):
+    for candidate in ([Path(custom).expanduser(), packaged] if custom else [packaged]):
         try:
             with Image.open(candidate) as image:
                 if image.format == "PNG" and image.size == tuple(L["canvas"]):
@@ -56,6 +56,7 @@ def layout_reference(independent=False):
 
 
 def identify(src):
+    require(Path(src).is_file(), "请提供本地视频文件")
     cap = cv2.VideoCapture(str(src))
     try:
         require(cap.isOpened(), "打不开视频")
