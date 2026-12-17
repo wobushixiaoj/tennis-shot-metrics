@@ -135,9 +135,9 @@ class ShareProfiles(unittest.TestCase):
     def test_redskill_retains_all_code_and_core_documents(self):
         from tools.share import FILES, OPTIONAL_ASSETS, payload
 
-        self.assertEqual(len(FILES), 35)
+        self.assertEqual(len(FILES), 37)
         lean = FILES - OPTIONAL_ASSETS
-        self.assertEqual(len(lean), 32)
+        self.assertEqual(len(lean), 34)
         self.assertTrue(
             {
                 "SKILL.md",

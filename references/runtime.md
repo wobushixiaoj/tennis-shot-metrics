@@ -1,6 +1,6 @@
 # 本地执行
 
-先核对[素材和运行权限](privacy.md)。使用 Python 3.11 或 3.12，在技能根目录执行。先复用可用环境。需要新环境时，建在技能目录外的可写位置，确保原片与任务输出也在目录外。依赖含 FFmpeg 二进制查找器。
+先核对[素材和运行权限](privacy.md)。按[环境准备](setup.md)自检和修复。下面在技能根目录执行，`python` 均指通过预检的同一解释器。原片、运行环境和输出都放在技能目录外。若助手已带本片运行成功，直接从 inspect 继续。独立测试按下节加参数。
 
 **字体**　完整版默认使用[随包简体粗体](../assets/FONT.md)。精简包或字库不可读时，依次尝试常见位置的 Noto Sans CJK SC、思源黑体及设备自带的中文字体，例如微软雅黑粗体、苹方或黑体。不会下载字库。doctor 预检中文与符号并报告字体来源、字形和字重，成片目录的 layout.json 保留实际选择。标题 42、判断 46、正文 41 px。拍号和球深优先使用本机 DIN Condensed Bold，没有时用同一中文字体。
 
@@ -9,11 +9,6 @@
 **排版参考**　打开 doctor 给出的路径。没有有效样图时，程序按母版在 `--work-dir` 指向的目录下新建 `tennis-layout-*` 文件夹并生成 PNG，未指定时使用系统临时目录。JSON 中的 `layout_reference` 提供来源和路径。图中只有绘制的示意内容，未使用原片，验收完可清理该文件夹。无需把图片写回技能目录。
 
 ```sh
-VENV="$HOME/.venvs/tennis-metrics"
-python3 -m venv "$VENV"
-. "$VENV/bin/activate"
-python -m pip install -r requirements.txt
-python scripts/shot.py doctor "$VIDEO" --work-dir "$(dirname "$RUN")"
 python scripts/shot.py inspect "$VIDEO" "$RUN"
 python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 ```
@@ -22,14 +17,14 @@ python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 
 ## 独立测试与复用
 
-- **独立测试**。另开空白会话和干净工作目录，原片与技能可各在一个目录。不要读取旧项目和历史任务。将开头两条预检与取证命令分别换为 `python scripts/shot.py doctor "$VIDEO" --independent --work-dir "$(dirname "$RUN")"` 和 `python scripts/shot.py inspect "$VIDEO" "$RUN" --independent`。只看包内或预检在本地生成的示意图，忽略外部样图。后续 check、recover、preview、deliver 也附加 `--independent`，防止选错日常或历史计划。先完成本次评估，封存产物后再与旧答案比较。
+- **独立测试**。另开空白会话和干净工作目录，原片与技能可各在一个目录。不要读取旧项目和历史任务。在 setup_env.py 或 doctor 预检时加 `--independent`，接着执行 `python scripts/shot.py inspect "$VIDEO" "$RUN" --independent`。只看包内或预检在本地生成的示意图，忽略外部样图。后续 check、recover、preview、deliver 也附加 `--independent`，防止选错日常或历史计划。先完成本次评估，封存产物后再与旧答案比较。
 - **日常制作**。只从原片开始就使用默认命令。若明确复用已有同片证据，改用 `inspect "$VIDEO" "$RUN" --reuse "$PRIOR/evidence.json"`。工具核对源身份，保留旧计划快照，清空有效拍原点评和高亮选择。逐拍重新核实关系，重算的项目在对应拍写 `recalculated`，如 `{"face":"重新标出框沿，复算相邻曝光"}`。不可把旧计划直接覆盖到新任务上。
 - 新任务保留 `run.json` 和计划内的 `run`。交付中的 `origins.json`、逐拍表及审计记录区分运行方式。日常复用按同一触球帧对比事件、轨迹和各项记录。改过的记录仅说明本次有改动，复算由 Agent 声明方法。旧计划不带运行记录，按历史来源处理。这些检查能发现换错文件，不能证明 Agent 没看过其他资料。
 
 ## 预检结果怎么用
 
 - `doctor` 可不带原片运行。可选 `--work-dir` 指向已有的任务父目录，默认检查系统临时目录。可选 `--json` 供程序读取。实测临时文件读写、报告可用空间、检查依赖、几何回算与常用中文字形，并在临时目录用 FFmpeg 试编带 AAC 的 H.264 短片，走实际播放器试播后清理。有原片时加查首中尾能否解码，保留原片不变。
-- 必需项失败会返回非零。缺运行库先安装本目录的依赖。浏览器依次尝试 Chrome、Edge、Playwright Chromium。缺少浏览器时运行 `python -m playwright install chromium` 并复查。若浏览器缺编解码支持，换用能播放测试片的浏览器。实播使用本地文件，不依赖远程服务。
+- 必需项失败会返回非零。看返回的 python、checks 和 repair，对应[安装与复验](setup.md#出错时怎么继续)处理。实播使用本地文件，不依赖远程服务。
 - `runtime_ready` 仅表示已测试的环境项。结合片长检查可用空间。工具列表区分技能内置计算和 Agent 待办，只查当前 Python 环境里是否能找到 MediaPipe 和 Ultralytics 的模块名。不会下载权重或推断它们能跟踪网球。可用的其他工具同样可以使用，须在本片确认效果。实际打开 `source.jpg` 和相邻帧局部，核对同一拍的帧序、目标与场线。有查看原图的能力但个别部位模糊时，只影响相应证据。试播也不能代替本片的最终验收。
 
 ## Agent 填写 plan.json
@@ -62,17 +57,17 @@ python scripts/shot.py sheet "$VIDEO" "$RUN/detail.jpg" --frames 20 21 22
 每个有效拍在四事件之后、写点评之前执行。拍面或球路成为主重点时，肩髋仍属于主景。先用总览和连续局部选一个只覆盖目标球员、含全身且能容纳移动的原片裁框。先试本地工具。没有可用工具且允许安装依赖、联网时，由 Agent 在任务临时环境运行以下命令。已有通过验证的模型不用重复安装。首次使用的参考模型见 [Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/python)。只下载公开模型，源片和结果留在本地。
 
 ```sh
-# 在原依赖环境之外另建临时环境，避免替换已有 OpenCV
+# 仅为还没有环境和模型的新任务执行，避免混装 OpenCV 或覆盖现有文件
 python -m venv "$RUN/pose-env"
 PY="$RUN/pose-env/bin/python"
 "$PY" -m pip install mediapipe Pillow imageio-ffmpeg
 MODEL="$RUN/pose.task"
 curl -fLsS https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task -o "$MODEL"
-"$PY" -c 'from hashlib import sha256; import sys; assert sha256(open(sys.argv[1],"rb").read()).hexdigest()=="59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"' "$MODEL" &&
+"$PY" -c 'from hashlib import sha256; import sys; sys.exit(sha256(open(sys.argv[1],"rb").read()).hexdigest()!="59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a")' "$MODEL" &&
 "$PY" scripts/pose.py "$VIDEO" "$RUN/plan.json" "$RUN/body" --crop "$X" "$Y" "$W" "$H" --model "$MODEL"
 ```
 
-独立测试在 pose 命令末尾也加 `--independent`。Windows 用 `Scripts/python.exe`。X、Y、W、H 依次是本片裁框的左、上、宽、高像素。逐帧输出候选而不改计划。若同框多人、目标离开裁框或单侧遮挡，重新选框、局部取证或撤下对应点。分段复查同样只读本次原片。
+独立测试在 pose 命令末尾也加 `--independent`。Windows PowerShell 对新目录执行 `python -m venv "$RUN/pose-env"`，用 `$PY = "$RUN/pose-env/Scripts/python.exe"` 后通过 `& $PY -m pip install mediapipe Pillow imageio-ffmpeg` 安装。先设 `$MODEL = "$RUN/pose.task"`，用 `curl.exe` 和上方相同地址下载到新的 `$MODEL` 路径，用 `(Get-FileHash $MODEL -Algorithm SHA256).Hash` 对照上方摘要，一致才运行 `& $PY scripts/pose.py` 和上方相同参数。X、Y、W、H 依次是本片裁框的左、上、宽、高像素。逐帧输出候选而不改计划。若同框多人、目标离开裁框或单侧遮挡，重新选框、局部取证或撤下对应点。分段复查同样只读本次原片。
 
 1. 实看 `body/pose-XX.jpg` 并检查转回、最窄肩线、触球前后和异常跳变的原图。模型置信度不证明关节可见。将 `candidates.json` 的 source、run、shot 和 contact 与本次逐拍计划匹配后，把已核对的每拍 `pose` 和 `turn_xz` 写到同名字段，记录 `turn_basis` 的模型、帧段和核对方法。候选按原片每帧采样，使用 `body_stride: 1`。不可见点在两组数据里都填 null。严禁按其他人、上一拍或外部样例补点。
 2. `pose` 使用 COCO 17 点。至少检查左肩、右肩、左髋、右髋的 5、6、11、12 号点。可用原帧直接取这四点，其余未知点填 null。`turn_xz` 仅供有空间估计的模型，每行 `[帧,左肩XZ,右肩XZ,左髋XZ,右髋XZ]`，每点为以米计的模型坐标 [向右,向远]。绝不能将二维图像的 y 当作 z。没有空间依据就省略 turn_xz，注明只能看到轴线。

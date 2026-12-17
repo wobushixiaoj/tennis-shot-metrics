@@ -21,9 +21,9 @@ FILES = {
     "assets/layout-reference.png",
     *(
         f"references/{stem}.md"
-        for stem in "coaching evidence examples measurement presentation privacy runtime".split()
+        for stem in "coaching evidence examples measurement presentation privacy runtime setup".split()
     ),
-    *(f"scripts/{stem}.py" for stem in "measure calibrate pose shot".split()),
+    *(f"scripts/{stem}.py" for stem in "measure calibrate pose shot setup_env".split()),
     *(
         f"scripts/metrics/{stem}.py"
         for stem in "__init__ coverage editorial evidence_ink face_dial landing_history motion_ribbon plan playback preflight quality render run stroke_evidence_clock torso".split()
