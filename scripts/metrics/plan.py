@@ -6,6 +6,9 @@ import json, math
 from bisect import bisect_right
 from .face_dial import face_read
 
+# Keep the old identifier readable without rewriting archived evidence.
+PLAN_SCHEMA = "tennis-metrics/1"
+READABLE_SCHEMAS = (PLAN_SCHEMA, "tennis-shot-metrics/1")
 ROOT = Path(__file__).resolve().parents[2]
 LAYOUT = json.loads((ROOT / "assets/layout.json").read_text(encoding="utf8"))
 NAMES = [r[0] for r in LAYOUT["rows"]]
@@ -232,7 +235,7 @@ def camera(keys, f):
 
 def validate(p, identity):
     require(
-        p.get("schema") == "tennis-shot-metrics/1" and p.get("source") == identity,
+        p.get("schema") in READABLE_SCHEMAS and p.get("source") == identity,
         "素材或计划格式不匹配，请重新绑定原片",
     )
     w, h, n = identity["width"], identity["height"], identity["frames"]

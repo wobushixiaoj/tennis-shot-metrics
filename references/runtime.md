@@ -9,7 +9,7 @@
 **排版参考**　打开 doctor 给出的路径。没有有效样图时，程序按母版在 `--work-dir` 指向的目录下新建 `tennis-layout-*` 文件夹并生成 PNG，未指定时使用系统临时目录。JSON 中的 `layout_reference` 提供来源和路径。图中只有绘制的示意内容，未使用原片，验收完可清理该文件夹。无需把图片写回技能目录。
 
 ```sh
-VENV="$HOME/.venvs/tennis-shot-metrics"
+VENV="$HOME/.venvs/tennis-metrics"
 python3 -m venv "$VENV"
 . "$VENV/bin/activate"
 python -m pip install -r requirements.txt

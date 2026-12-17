@@ -1,4 +1,4 @@
-"""Local agent tools. Use 'python scripts/shot.py --help'."""
+"""TennisMetrics · 网球量化复盘"""
 
 import argparse, csv, math, os, subprocess, sys, re, tempfile
 from pathlib import Path
@@ -12,6 +12,7 @@ if __name__ != "__main__" or sys.argv[1:2] != ["doctor"]:
     from imageio_ffmpeg import get_ffmpeg_exe
     from metrics.plan import (
         LAYOUT as L,
+        PLAN_SCHEMA,
         EVENTS,
         ROOT,
         blank,
@@ -253,7 +254,7 @@ def write_table(p, dst, origins=None, findings=()):
 
 
 PLAYER = """<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>逐拍复盘</title><style>
+<title>TennisMetrics · 网球量化复盘</title><style>
 body{margin:0;background:#102825;color:#f6f6ed;font:16px system-ui;text-align:center}video{display:block;width:min(100%,59vh);aspect-ratio:3/4;margin:auto;cursor:pointer}input{width:min(60vw,36vh);accent-color:#adf1d8}
 button,a{font:inherit;background:#21403b;color:#adf1d8;border:0;border-radius:7px;padding:8px 12px;margin:4px;text-decoration:none}
 </style><video playsinline preload="auto"></video>
@@ -540,7 +541,7 @@ def run():
         width = min(meta["width"], int(meta["height"] * L["main"][2] / L["main"][3]))
         y = (meta["height"] - round(width * L["main"][3] / L["main"][2])) // 2
         plan = {
-            "schema": "tennis-shot-metrics/1",
+            "schema": PLAN_SCHEMA,
             "source": meta,
             "title": "回合复盘",
             "camera": [[0, (meta["width"] - width) // 2, y, width]],

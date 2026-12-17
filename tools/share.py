@@ -8,6 +8,7 @@ import json
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
+SKILL_ID = "tennis-metrics"
 FILES = {
     "SKILL.md",
     "README.md",
@@ -73,7 +74,7 @@ def build(output, *, redskill=False):
             raise ValueError(f"Uncommitted change to {name}")
         files[name] = payload(name, data, redskill)
     output.mkdir(parents=True, exist_ok=False)
-    base = output / "tennis-shot-metrics"
+    base = output / SKILL_ID
     digest = lambda d: hashlib.sha256(d).hexdigest()
     archive = base.with_suffix(".zip")
     with ZipFile(archive, "x") as z:
@@ -94,6 +95,7 @@ def build(output, *, redskill=False):
         ):
             raise ValueError("Archive content mismatch")
     manifest = dict(
+        skill_id=SKILL_ID,
         commit=commit,
         profile="redskill" if redskill else "full",
         total_bytes=sum(map(len, files.values())),

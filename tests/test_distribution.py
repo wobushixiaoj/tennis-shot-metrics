@@ -110,6 +110,28 @@ class Distribution(unittest.TestCase):
 
 
 class ShareProfiles(unittest.TestCase):
+    def test_invocation_matches_install_directory_and_layout(self):
+        import json
+        from tools.share import SKILL_ID
+
+        entry = (ROOT / "SKILL.md").read_text(encoding="utf8").split("---", 2)[1]
+        name = next(
+            line.removeprefix("name: ").strip()
+            for line in entry.splitlines()
+            if line.startswith("name: ")
+        )
+        self.assertEqual(name, SKILL_ID)
+        self.assertLessEqual(len(name), 15)
+        self.assertEqual(
+            json.loads((ROOT / "assets/layout.json").read_text(encoding="utf8"))[
+                "name"
+            ],
+            name,
+        )
+        interface = (ROOT / "agents/openai.yaml").read_text(encoding="utf8")
+        self.assertIn("$" + name + " ", interface)
+        self.assertIn("$" + name + " ", (ROOT / "README.md").read_text(encoding="utf8"))
+
     def test_redskill_retains_all_code_and_core_documents(self):
         from tools.share import FILES, OPTIONAL_ASSETS, payload
 

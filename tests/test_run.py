@@ -30,7 +30,7 @@ class EvidenceSource(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_run(p, path)
             with patch("pathlib.Path.home", return_value=root):
-                private = root / ".local/share/tennis-shot-metrics/layout-reference.png"
+                private = root / ".local/share/tennis-metrics/layout-reference.png"
                 private.parent.mkdir(parents=True)
                 private.write_bytes((ROOT / "assets/layout-reference.png").read_bytes())
                 with patch.dict("os.environ", TENNIS_LAYOUT_REFERENCE=str(private)):
@@ -45,6 +45,18 @@ class EvidenceSource(unittest.TestCase):
         rows = lineage(p, None)["shots"]
         self.assertEqual(len(rows[0]["metrics"]), 5)
         self.assertFalse(rows[1]["metrics"])
+
+    def test_daily_reuse_preserves_legacy_snapshot_and_writes_new_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "old.json"
+            old = dict(sample(), schema="tennis-shot-metrics/1")
+            write(base, old)
+            folder = Path(tmp) / "new"
+            begin(sample(), folder, reuse=base)
+            self.assertEqual((folder / "baseline.json").read_bytes(), base.read_bytes())
+            plan = read(folder / "plan.json")
+            self.assertEqual(plan["schema"], "tennis-metrics/1")
+            self.assertEqual(verify_run(plan, folder / "plan.json"), old)
 
     def test_daily_reuse_reports_identical_data_and_resets_copy(self):
         with tempfile.TemporaryDirectory() as d:

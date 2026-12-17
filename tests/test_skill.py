@@ -30,7 +30,7 @@ from shot import layout_reference, write_table
 def sample(n=1):
     src = {"width": 640, "height": 360, "fps": 30, "frames": 90 * n, "sha256": "c" * 64}
     plan = {
-        "schema": "tennis-shot-metrics/1",
+        "schema": "tennis-metrics/1",
         "source": src,
         "title": "回合复盘",
         "camera": [[0, 0, 0, 640]],
@@ -97,6 +97,19 @@ def sample(n=1):
 
 
 class Review(unittest.TestCase):
+    def test_rename_preserves_old_plans_and_rejects_unknown_versions(self):
+        p = sample()
+        self.assertEqual(validate(p, p["source"]), 4)
+        p["schema"] = "tennis-shot-metrics/1"
+        self.assertEqual(validate(p, p["source"]), 4)
+        self.assertEqual(p["schema"], "tennis-shot-metrics/1")
+        with self.assertRaisesRegex(ValueError, "素材或计划"):
+            validate(p, dict(p["source"], sha256="0" * 64))
+        for schema in ("tennis-shot-metrics/2", "tennis-metrics/2", None):
+            p["schema"] = schema
+            with self.assertRaisesRegex(ValueError, "素材或计划"):
+                validate(p, p["source"])
+
     def test_mixed_groundstrokes(self):
         p = sample(4)
         shots = p["shots"]
@@ -234,7 +247,7 @@ class Review(unittest.TestCase):
             Path, "home", return_value=Path(tmp)
         ):
             self.assertEqual(layout_reference(), packaged)
-            local = Path(tmp) / ".local/share/tennis-shot-metrics/layout-reference.png"
+            local = Path(tmp) / ".local/share/tennis-metrics/layout-reference.png"
             local.parent.mkdir(parents=True)
             local.write_bytes(b"unreadable")
             self.assertEqual(layout_reference(), packaged)
